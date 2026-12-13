@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
-  <gresource prefix="/io/github/kolunmi/Bazaar/">
+  <gresource prefix="/org/flamingo/Store/">
 
     <file>style.css</file>
 
@@ -35,7 +35,6 @@
     <file preprocess="xml-stripblanks">bz-curated-view.ui</file>
     <file preprocess="xml-stripblanks">bz-decorated-screenshot.ui</file>
     <file preprocess="xml-stripblanks">bz-developer-badge.ui</file>
-    <file preprocess="xml-stripblanks">bz-donations-dialog.ui</file>
     <file preprocess="xml-stripblanks">bz-entry-inspector.ui</file>
     <file preprocess="xml-stripblanks">bz-entry-selection-row.ui</file>
     <file preprocess="xml-stripblanks">bz-error-dialog.ui</file>
@@ -194,29 +193,29 @@
     <file preprocess="xml-stripblanks">icons/scalable/actions/on-the-go-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/we-love-games-symbolic.svg</file>
 
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.Create.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.Develop.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.Learn.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.Play.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.Network.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.Work.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.Audiovideo.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.Science.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.System.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.Utilities.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.Mobile.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.Trending.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.Popular.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.New.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.Updated.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.Adwaita.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolumni.Bazaar.Kde.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.Create.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.Develop.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.Learn.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.Play.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.Network.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.Work.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.Audiovideo.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.Science.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.System.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.Utilities.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.Mobile.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.Trending.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.Popular.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.New.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.Updated.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.Adwaita.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.Kde.svg</file>
 
-    <file preprocess="xml-stripblanks">icons/io.github.kolunmi.Bazaar.github.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolunmi.Bazaar.gitlab.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolunmi.Bazaar.gnome.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolunmi.Bazaar.kde.svg</file>
-    <file preprocess="xml-stripblanks">icons/io.github.kolunmi.Bazaar.google.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.github.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.gitlab.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.gnome.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.kde.svg</file>
+    <file preprocess="xml-stripblanks">icons/org.flamingo.Store.google.svg</file>
 
     <file>bz-install-controls.wdgt</file>
     <file>bz-transact-icon.wdgt</file>

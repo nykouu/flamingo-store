@@ -1,7 +1,7 @@
 # List of source files containing translatable strings.
 # Please keep this file sorted alphabetically.
-data/io.github.kolunmi.Bazaar.desktop.in
-data/io.github.kolunmi.Bazaar.metainfo.xml.in
+data/org.flamingo.Store.desktop.in
+data/org.flamingo.Store.metainfo.xml.in
 src/bz-addon-tile.blp
 src/bz-addon-tile.c
 src/bz-addons-dialog.blp
@@ -17,6 +17,7 @@ src/bz-app-tile.blp
 src/bz-app-tile.c
 src/bz-application-map-factory.c
 src/bz-application.c
+src/bz-aur-review.c
 src/bz-apps-page.blp
 src/bz-apps-page.c
 src/bz-appstream-parser.c
@@ -41,8 +42,6 @@ src/bz-decorated-screenshot.blp
 src/bz-decorated-screenshot.c
 src/bz-developer-badge.blp
 src/bz-developer-badge.c
-src/bz-donations-dialog.blp
-src/bz-donations-dialog.c
 src/bz-download-worker.c
 src/bz-dynamic-list-view.c
 src/bz-entry-cache-manager.c

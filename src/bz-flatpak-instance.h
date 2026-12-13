@@ -52,4 +52,12 @@ DexFuture *
 bz_flatpak_instance_ensure_has_flathub (BzFlatpakInstance *self,
                                         GCancellable      *cancellable);
 
+DexFuture *
+bz_flatpak_instance_ensure_has_flatpark (BzFlatpakInstance *self,
+                                         GCancellable      *cancellable);
+
+void
+bz_flatpak_instance_add_notification_channel (BzFlatpakInstance *self,
+                                              DexChannel        *channel);
+
 G_END_DECLS

@@ -39,6 +39,8 @@
 #include "bz-fading-clamp.h"
 #include "bz-favorite-button.h"
 #include "bz-flatpak-entry.h"
+#include "bz-pacman-entry.h"
+#include "bz-upstream-metainfo.h"
 #include "bz-full-view.h"
 #include "bz-hardware-support-dialog.h"
 #include "bz-install-controls.h"
@@ -714,7 +716,7 @@ bz_full_view_class_init (BzFullViewClass *klass)
   g_type_ensure (BZ_TYPE_CONTEXT_TILE);
   g_type_ensure (BZ_TYPE_ADDON_TILE);
 
-  gtk_widget_class_set_template_from_resource (widget_class, "/io/github/kolunmi/Bazaar/bz-full-view.ui");
+  gtk_widget_class_set_template_from_resource (widget_class, "/org/flamingo/Store/bz-full-view.ui");
   bz_widget_class_bind_all_util_callbacks (widget_class);
   bz_widget_class_bind_all_context_tile_callbacks (widget_class);
   gtk_widget_class_bind_template_child (widget_class, BzFullView, stack);
@@ -782,6 +784,11 @@ on_ui_entry_resolved (DexFuture *future,
 
       if (BZ_IS_FLATPAK_ENTRY (ui_entry))
         self->runtime = bz_flatpak_entry_dup_runtime_result (BZ_FLATPAK_ENTRY (ui_entry));
+      /* a package no catalogue knows: its project's own metainfo, when it
+       * keeps one (Flamingo Store) */
+      else if (BZ_IS_PACMAN_ENTRY (ui_entry))
+        bz_upstream_metainfo_fill (BZ_PACMAN_ENTRY (ui_entry), self->group,
+                                   self->state != NULL ? bz_state_info_get_cache_manager (self->state) : NULL);
     }
 
   adw_view_stack_set_visible_child_name (self->stack, "content");

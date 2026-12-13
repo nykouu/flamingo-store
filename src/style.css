@@ -43,19 +43,6 @@
     padding-right: 2px;
 }
 
-.bz-donations-dialog {
-    background: linear-gradient(to bottom left, #1f2d8f, #159eff);
-    color: white;
-}
-
-.bz-donations-dialog button:focus {
-    outline-color: white;
-}
-
-.bz-donations-banner {
-    --banner-color: var(--accent-bg-color);
-}
-
 .search-box {
   outline: 0 solid transparent;
   outline-offset: 6px;
@@ -981,4 +968,55 @@ curated-list-view list {
 }
 .transact-icon-flag {
     background: var(--flag-gradient, var(--accent-bg-color));
+}
+
+/* Install, and beside it the source it installs from (Flamingo Store) */
+.install-split.has-sources .install-split-main button.pill {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+button.install-split-arrow-button,
+button.install-split-arrow-button:checked {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    border-top-right-radius: 9999px;
+    border-bottom-right-radius: 9999px;
+    min-width: 34px;
+    padding-left: 6px;
+    padding-right: 10px;
+}
+
+/* the review of an AUR package's build files (Flamingo Store) */
+.aur-review-notice {
+    padding: 12px;
+    border-radius: 12px;
+}
+.aur-review-notice.warning {
+    background-color: alpha(var(--warning-color), 0.12);
+    color: var(--window-fg-color);
+}
+.aur-review-notice.warning > image {
+    color: var(--warning-color);
+}
+.aur-review-notice.error {
+    background-color: alpha(var(--error-color), 0.12);
+    color: var(--window-fg-color);
+}
+.aur-review-notice.error > image {
+    color: var(--error-color);
+}
+.aur-review-source textview {
+    font-size: 0.9em;
+}
+/* (the theme's card and text colours, the line numbers dimmed) */
+.aur-review-source textview,
+.aur-review-source textview > text,
+.aur-review-source textview > border {
+    background-color: transparent;
+    color: var(--card-fg-color);
+}
+.aur-review-source textview > border gutter {
+    color: alpha(var(--card-fg-color), 0.55);
+    background-color: transparent;
 }

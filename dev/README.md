@@ -1,0 +1,49 @@
+# Flamingo Store
+
+Flamingo Store is the app store of the Flamingo desktop, built on
+[Bazaar](https://github.com/bazaar-org/bazaar) (GPL-3.0-or-later). The
+upstream project stays the `upstream` remote; this copy's work is on the
+`flamingo` branch.
+
+## What it changes
+
+- **Name and ID**: Flamingo Store, `org.flamingo.Store` (resource paths
+  `/org/flamingo/Store`), the programs `flamingo-store`,
+  `flamingo-store-daemon` and `flamingo-store-dl-worker`, the gettext domain
+  `flamingo-store`. It installs and runs beside Bazaar, with settings and
+  caches of its own. The About dialog credits Bazaar's authors.
+- **No donation prompt**: the menu's "Donate to Bazaar" item, the "new
+  version" banner and the donation dialog it opened are gone. Apps' own
+  donation links stay.
+- **pacman and the AUR** beside Flatpak (`src/bz-multi-backend.c`,
+  `src/bz-pacman-instance.c`, `src/bz-pacman-entry.c`), where the system has
+  pacman and pkexec:
+  - the apps of pacman's repositories (each app of the distribution's
+    AppStream catalogue whose package `pacman -Sl` lists, so a
+    distribution's own repositories count);
+  - the AUR's packages of those apps and of Flathub's, matched by name
+    (with the suffixes of a build, `-bin`, `-git`…, dropped), from the
+    AUR's list of every package, fetched once a day; and the system's
+    packages from the AUR (`pacman -Qm`).
+
+  Each takes its app's AppStream ID, so Bazaar's entry group of the app
+  holds its Flatpaks and packages, and the install dialog lists each as a
+  source ("Pacman (extra)", "AUR" with the package's name and version).
+  Installing and removing run pacman through pkexec; updating a
+  repository's package upgrades the system (`pacman -Syu`), as Arch
+  supports no partial upgrade. **Not yet:** building from the AUR, which
+  waits for the review of its PKGBUILD (it is refused with a message), and
+  searching the AUR's packages of no app the catalogues know.
+- Still Bazaar's: the app icon, the README, the release notes.
+
+## Trying it
+
+`dev/run.sh` builds this copy into `install/` inside the folder and opens
+it; `dev/install-launcher.sh` puts it in the app menu as "Flamingo Store
+(Dev)" (its desktop file is `~/.local/share/applications/org.flamingo.Store.desktop`). `dev/look.sh OUT.png [SECONDS] [options]` takes a picture of it
+off-screen, in a screenless pleamar-wm.
+
+Building needs Bazaar's libraries plus `blueprint-compiler` and
+`webkitgtk-6.0` (on Arch: `pacman -S blueprint-compiler webkitgtk-6.0`);
+meson fetches libdex itself. Without `python-babel`, a copy of babel in
+`.build-deps/` (outside git) does for the build.

@@ -1,6 +1,6 @@
 flag-specs:
   - # the internal ID of the flag; this should match the gsettings file at
-    # /data/io.github.kolunmi.Bazaar.gschema.xml
+    # /data/org.flamingo.Store.gschema.xml
     id: "pride-rainbow-flag"
     # the user-facing name
     name: "Pride Rainbow Flag"
@@ -261,18 +261,16 @@ flag-specs:
       - rgba: "#595959"
 
 
-  - id: "femboy-flag"
-    name: "Femboy Flag"
+  # (Flamingo Store) the flag of Romania: blue, yellow and red side by
+  # side, as its stripes stand
+  - id: "romania-flag"
+    name: "Flag of Romania"
     homogeneous: true
-    direction: to bottom
-    stripes: &femboy-flag-stripes
-      - rgba: "#D460A7"
-      - rgba: "#E4ADCD"
-      - rgba: "#FFFFFF"
-      - rgba: "#57CEF8"
-      - rgba: "#FFFFFF"
-      - rgba: "#E4ADCD"
-      - rgba: "#D460A7"
+    direction: to right
+    stripes: &romania-flag-stripes
+      - rgba: "#002B7F"
+      - rgba: "#FCD116"
+      - rgba: "#CE1126"
 
 
   - id: "neutrois-flag"

@@ -28,6 +28,7 @@
 
 #include "bz-entry-cache-manager.h"
 #include "bz-flatpak-entry.h"
+#include "bz-pacman-entry.h"
 #include "bz-serializable.h"
 #include "env.h"
 #include "io.h"
@@ -384,12 +385,12 @@ write_task_fiber (WriteTaskData *data)
 
   bz_weak_get_or_return_reject (self, data->self);
 
-  if (!BZ_IS_FLATPAK_ENTRY (entry))
+  if (!BZ_IS_FLATPAK_ENTRY (entry) && !BZ_IS_PACMAN_ENTRY (entry))
     return dex_future_new_reject (
         BZ_ENTRY_CACHE_ERROR,
         BZ_ENTRY_CACHE_ERROR_CACHE_FAILED,
         "Entry with unique ID checksum '%s' cannot be "
-        "cached because it is not a flatpak entry",
+        "cached because it is neither a flatpak nor a pacman entry",
         unique_id_checksum);
 
   /* Rate limit to reduce competition for resources
@@ -578,7 +579,8 @@ read_task_fiber (ReadTaskData *data)
   g_autoptr (GFile) file               = NULL;
   g_autoptr (GBytes) bytes             = NULL;
   g_autoptr (GVariant) variant         = NULL;
-  g_autoptr (BzFlatpakEntry) entry     = NULL;
+  g_autoptr (BzEntry) entry            = NULL;
+  g_autoptr (GVariant) pacman_name     = NULL;
   gboolean result                      = FALSE;
   g_autoptr (GError) ret_error         = NULL;
 
@@ -687,7 +689,9 @@ read_task_fiber (ReadTaskData *data)
       goto done;
     }
 
-  entry  = g_object_new (BZ_TYPE_FLATPAK_ENTRY, NULL);
+  /* a pacman entry's dictionary has its package name (Flamingo Store) */
+  pacman_name = g_variant_lookup_value (variant, "pacman-name", G_VARIANT_TYPE_STRING);
+  entry       = g_object_new (pacman_name != NULL ? BZ_TYPE_PACMAN_ENTRY : BZ_TYPE_FLATPAK_ENTRY, NULL);
   result = bz_serializable_deserialize (BZ_SERIALIZABLE (entry), variant, &local_error);
   if (!result)
     {

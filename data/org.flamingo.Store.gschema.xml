@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<schemalist gettext-domain="bazaar">
-  <schema id="io.github.kolunmi.Bazaar" path="/io/github/kolunmi/Bazaar/">
+<schemalist gettext-domain="flamingo-store">
+  <schema id="org.flamingo.Store" path="/org/flamingo/Store/">
     <key name="hide-eol" type="b">
       <default>true</default>
       <summary>Hide EOL Entries</summary>
@@ -15,6 +15,21 @@
       <default>false</default>
       <summary>Show Only Flathub Content</summary>
       <description>Hide apps which do not originate from Flathub</description>
+    </key>
+    <key name="aur-apps-only" type="b">
+      <default>true</default>
+      <summary>Show Only Apps from the AUR</summary>
+      <description>Hide AUR packages without a graphical interface, such as command-line tools and libraries, like Pamac's Software Mode</description>
+    </key>
+    <key name="flatpark-added" type="b">
+      <default>false</default>
+      <summary>FlatPark Added</summary>
+      <description>Flamingo Store has added the FlatPark remote once; if it is removed later, it is not added again</description>
+    </key>
+    <key name="prefer-flatpak" type="b">
+      <default>true</default>
+      <summary>Prefer Flatpak</summary>
+      <description>When an app comes from several sources, choose its Flatpak first; else the distribution's packages come first</description>
     </key>
     <key name="show-only-verified" type="b">
       <default>false</default>
@@ -43,7 +58,7 @@
         <choice value="demigender-flag"/>
         <choice value="biromantic-flag"/>
         <choice value="disability-flag"/>
-        <choice value="femboy-flag"/>
+        <choice value="romania-flag"/>
 	    <choice value="neutrois-flag"/>
       </choices>
       <default>'accent-color'</default>

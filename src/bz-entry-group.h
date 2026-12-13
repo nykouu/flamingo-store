@@ -171,6 +171,33 @@ bz_entry_group_connect_living (BzEntryGroup *self,
 DexFuture *
 bz_entry_group_dup_all_into_store (BzEntryGroup *self);
 
+gboolean
+bz_entry_group_is_aur_only (BzEntryGroup *self);
+
+gboolean
+bz_entry_group_is_aur_only_locked (BzEntryGroup *self);
+
+/* whether an AUR package's project gave a name, icon or metainfo */
+gboolean
+bz_entry_group_get_has_metadata (BzEntryGroup *self);
+
+/* Whether one of its sources has a thumbnail (a screenshot): search shows
+ * those first (Flamingo Store) */
+gboolean
+bz_entry_group_get_has_thumbnail (BzEntryGroup *self);
+
+void
+bz_entry_group_set_has_thumbnail (BzEntryGroup *self,
+                                  gboolean      has_thumbnail);
+
+void
+bz_entry_group_set_has_metadata (BzEntryGroup *self,
+                                 gboolean      has_metadata);
+
+void
+bz_entry_group_set_title (BzEntryGroup *self,
+                          const char   *title);
+
 void
 bz_entry_group_serialize (BzEntryGroup    *self,
                           GVariantBuilder *builder);

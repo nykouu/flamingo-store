@@ -1,4 +1,4 @@
-project('bazaar', 'c',
+project('flamingo-store', 'c',
           version: run_command('version.sh', 'get-vcs').stdout().strip(),
     meson_version: '>= 1.0.0',
   default_options: [
@@ -95,24 +95,24 @@ else
     config_h.set_quoted('PACKAGE_VERSION', bz_version)
     config_h.set_quoted('PACKAGE_VCS_VERSION', bz_vcs_version)
     config_h.set_quoted('CACHE_VERSION', bz_cache_version)
-    config_h.set_quoted('GETTEXT_PACKAGE', 'bazaar')
-    config_h.set_quoted('APPLICATION_ID', 'io.github.kolunmi.Bazaar')
+    config_h.set_quoted('GETTEXT_PACKAGE', 'flamingo-store')
+    config_h.set_quoted('APPLICATION_ID', 'org.flamingo.Store')
     config_h.set_quoted('LOCALEDIR', get_option('prefix') / get_option('localedir'))
     config_h.set_quoted('DONATE_LINK', 'https://ko-fi.com/kolunmi')
     config_h.set_quoted('RELEASE_PAGE', run_command('version.sh', 'get-gh-release').stdout().strip())
 
-    bazaar_bin_name = 'bazaar'
+    bazaar_bin_name = 'flamingo-store'
     config_h.set_quoted('BAZAAR_BIN_NAME', bazaar_bin_name)
     config_h.set_quoted('REFRESH_WORKER_CLI_OPTION', '--run-refresh-worker')
     config_h.set_quoted('UPDATE_WORKER_CLI_OPTION', '--run-update-worker')
 
-    dl_worker_bin_name = 'bazaar-dl-worker'
+    dl_worker_bin_name = 'flamingo-store-dl-worker'
     config_h.set_quoted('DL_WORKER_BIN_NAME', dl_worker_bin_name)
 
-    daemon_bin_name = 'bazaar-daemon'
+    daemon_bin_name = 'flamingo-store-daemon'
     config_h.set_quoted('DAEMON_BIN_NAME', daemon_bin_name)
 
-    bazaar_bin_name = 'bazaar'
+    bazaar_bin_name = 'flamingo-store'
     config_h.set_quoted('BAZAAR_BIN_NAME', bazaar_bin_name)
     config_h.set_quoted('BAZAAR_BIN_PATH', get_option('prefix') / get_option('bindir') / bazaar_bin_name)
 
@@ -131,12 +131,18 @@ else
 
     if get_option('development')
       config_h.set10('DEVELOPMENT_BUILD', get_option('development'))
-      config_h.set_quoted('DEVELOPMENT_EXAMPLE_YAML', get_option('prefix') / get_option('datadir') / 'bazaar' / 'example.yaml')
+      config_h.set_quoted('DEVELOPMENT_EXAMPLE_YAML', get_option('prefix') / get_option('datadir') / 'flamingo-store' / 'example.yaml')
       install_data(
         'docs/example.yaml',
-        install_dir: get_option('datadir') / 'bazaar',
+        install_dir: get_option('datadir') / 'flamingo-store',
       )
     endif
+
+    # Signing in to Flathub shows Flathub's page in a web view: without
+    # WebKitGTK the store builds without it (Flamingo Store)
+    webkit_dep = dependency('webkitgtk-6.0', version: '>= 2.50.2',
+                            required: get_option('flathub_login'))
+    config_h.set10('HAVE_FLATHUB_LOGIN', webkit_dep.found())
 
     configure_file(output: 'config.h', configuration: config_h)
     add_project_arguments(['-I' + meson.project_build_root()], language: 'c')

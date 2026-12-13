@@ -12,7 +12,6 @@ libsoup_dep          = dependency('libsoup-3.0', version: '>= 3.6.0')
 json_glib_dep        = dependency('json-glib-1.0', version: '>= 1.10.0')
 glycin_dep           = dependency('glycin-2', version: '>= 2.0')
 glycin_gtk4_dep      = dependency('glycin-gtk4-2', version: '>= 2.0')
-webkit_dep           = dependency('webkitgtk-6.0', version: '>= 2.50.2')
 libsecret_dep        = dependency('libsecret-1', version: '>= 0.20')
 libproxy_dep         = dependency('libproxy-1.0', version: '>= 0.5')
 malcontent_dep 	     = dependency('malcontent-0', version: '>= 0.12.0')
@@ -87,7 +86,6 @@ bz_sources = files(
   'bz-data-graph.c',
   'bz-decorated-screenshot.c',
   'bz-developer-badge.c',
-  'bz-donations-dialog.c',
   'bz-download-worker.c',
   'bz-dynamic-list-view.c',
   'bz-entry-cache-manager.c',
@@ -122,11 +120,14 @@ bz_sources = files(
   'bz-library-page.c',
   'bz-license-dialog.c',
   'bz-list-tile.c',
-  'bz-login-page.c',
   'bz-lozenge.c',
+  'bz-aur-review.c',
+  'bz-multi-backend.c',
   'bz-malcontent-service.c',
   'bz-metainfo-preview.c',
   'bz-newline-parser.c',
+  'bz-pacman-entry.c',
+  'bz-pacman-instance.c',
   'bz-parser.c',
   'bz-preferences-dialog.c',
   'bz-progress-bar.c',
@@ -152,6 +153,7 @@ bz_sources = files(
   'bz-themed-entry-group-rect.c',
   'bz-transact-icon.c',
   'bz-transaction-dialog.c',
+  'bz-upstream-metainfo.c',
   'bz-transaction-list-dialog.c',
   'bz-transaction-manager.c',
   'bz-transaction-tile.c',
@@ -304,7 +306,6 @@ blueprints = custom_target('blueprints',
     'bz-curated-view.blp',
     'bz-decorated-screenshot.blp',
     'bz-developer-badge.blp',
-    'bz-donations-dialog.blp',
     'bz-entry-inspector.blp',
     'bz-entry-selection-row.blp',
     'bz-error-dialog.blp',
@@ -358,7 +359,7 @@ blueprints = custom_target('blueprints',
 
 release_notes = custom_target('release-notes.xml',
   output: 'release-notes.xml',
-  input: meson.project_source_root() / 'data' / 'io.github.kolunmi.Bazaar.metainfo.xml.in',
+  input: meson.project_source_root() / 'data' / 'org.flamingo.Store.metainfo.xml.in',
   command: [
     'sh', '-c',
     xmllint.full_path() + ' --xpath "//releases/release[1]" "$1" > "$2"',
@@ -380,6 +381,10 @@ countries_gvariant = custom_target(
     '@OUTPUT@',
   ],
 )
+
+if webkit_dep.found()
+  bz_sources += files('bz-login-page.c')
+endif
 
 bz_sources += gnome.compile_resources('bz-resources',
   'bazaar.gresource.xml',

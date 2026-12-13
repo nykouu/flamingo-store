@@ -23,6 +23,7 @@
 #include <glib/gi18n.h>
 
 #include "bz-entry-selection-row.h"
+#include "bz-pacman-entry.h"
 
 #include "bz-flatpak-entry.h"
 #include "template-callbacks.h"
@@ -33,7 +34,7 @@ struct _BzEntrySelectionRow
 
   GtkCheckButton *radio;
 
-  BzFlatpakEntry *entry;
+  BzEntry        *entry;
   BzRepository   *repository;
 };
 
@@ -106,11 +107,21 @@ bz_entry_selection_row_set_property (GObject      *object,
 
 static char *
 get_subtitle (gpointer    object,
-              const char *version,
+              BzEntry    *entry,
               gboolean    is_user)
 {
   const char *scope = is_user ? _ ("this user") : _ ("all users");
-  return g_strdup_printf ("%s • %s", version, scope);
+
+  /* a package of pacman's: which, of which version (Flamingo Store) */
+  if (BZ_IS_PACMAN_ENTRY (entry))
+    return g_strdup_printf ("%s • %s",
+                            bz_pacman_entry_get_name (BZ_PACMAN_ENTRY (entry)),
+                            bz_pacman_entry_get_version (BZ_PACMAN_ENTRY (entry)));
+  if (BZ_IS_FLATPAK_ENTRY (entry))
+    return g_strdup_printf ("%s • %s",
+                            bz_flatpak_entry_get_flatpak_version (BZ_FLATPAK_ENTRY (entry)),
+                            scope);
+  return g_strdup (scope);
 }
 
 static void
@@ -127,7 +138,7 @@ bz_entry_selection_row_class_init (BzEntrySelectionRowClass *klass)
       g_param_spec_object (
           "entry",
           NULL, NULL,
-          BZ_TYPE_FLATPAK_ENTRY,
+          BZ_TYPE_ENTRY,
           G_PARAM_READWRITE | G_PARAM_CONSTRUCT_ONLY);
 
   props[PROP_REPOSITORY] =
@@ -141,7 +152,7 @@ bz_entry_selection_row_class_init (BzEntrySelectionRowClass *klass)
 
   g_type_ensure (BZ_TYPE_REPOSITORY);
 
-  gtk_widget_class_set_template_from_resource (widget_class, "/io/github/kolunmi/Bazaar/bz-entry-selection-row.ui");
+  gtk_widget_class_set_template_from_resource (widget_class, "/org/flamingo/Store/bz-entry-selection-row.ui");
   bz_widget_class_bind_all_util_callbacks (widget_class);
   gtk_widget_class_bind_template_callback (widget_class, get_subtitle);
 
@@ -155,7 +166,7 @@ bz_entry_selection_row_init (BzEntrySelectionRow *self)
 }
 
 BzEntrySelectionRow *
-bz_entry_selection_row_new (BzFlatpakEntry *entry,
+bz_entry_selection_row_new (BzEntry        *entry,
                             BzRepository   *repository)
 {
   g_return_val_if_fail (BZ_IS_ENTRY (entry), NULL);

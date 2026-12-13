@@ -1,15 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.kolunmi.Bazaar</id>
+  <id>org.flamingo.Store</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
 
-  <name>Bazaar</name>
+  <name>Flamingo Store</name>
   <summary>Discover and install apps</summary>
   <description>
     <p>
       A fast and modern app store for Linux with a focus on discovering
       and installing Flatpak apps and add-ons, particularly from Flathub.
+    </p>
+    <p>
+      Flamingo Store is the app store of the Flamingo desktop, built on
+      Bazaar by the Bazaar contributors.
     </p>
     <ul>
       <li>Queue multiple installs and keep browsing</li>
@@ -28,22 +32,14 @@
     <display_length compare="ge">360</display_length>
   </requires>
 
-  <developer id="io.github.kolunmi">
-    <name>The Bazaar Contributors</name>
+  <developer id="io.github.nykouu">
+    <name>nykouu</name>
   </developer>
 
-  <url type="homepage">https://usebazaar.org/</url>
   <url type="vcs-browser">https://github.com/bazaar-org/bazaar</url>
-  <url type="bugtracker">https://github.com/bazaar-org/bazaar/issues</url>
-  <url type="translate">https://l10n.gnome.org/module/bazaar/</url>
-  <url type="faq">https://github.com/bazaar-org/bazaar/blob/master/README.md</url>
-  <url type="help">https://github.com/bazaar-org/bazaar/discussions</url>
-  <url type="donation">https://github.com/sponsors/kolunmi</url>
-  <url type="contact">https://github.com/kolunmi</url>
-  <url type="contribute">https://github.com/bazaar-org/bazaar</url>
 
-  <translation type="gettext">bazaar</translation>
-  <launchable type="desktop-id">io.github.kolunmi.Bazaar.desktop</launchable>
+  <translation type="gettext">flamingo-store</translation>
+  <launchable type="desktop-id">org.flamingo.Store.desktop</launchable>
   <content_rating type="oars-1.1" />
 
   <branding>

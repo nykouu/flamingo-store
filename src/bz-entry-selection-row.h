@@ -32,7 +32,7 @@ G_BEGIN_DECLS
 G_DECLARE_FINAL_TYPE (BzEntrySelectionRow, bz_entry_selection_row, BZ, ENTRY_SELECTION_ROW, AdwActionRow)
 
 BzEntrySelectionRow *
-bz_entry_selection_row_new (BzFlatpakEntry *entry,
+bz_entry_selection_row_new (BzEntry        *entry,
                             BzRepository   *repository);
 
 GtkCheckButton *

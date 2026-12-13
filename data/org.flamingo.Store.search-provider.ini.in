@@ -1,0 +1,5 @@
+[Shell Search Provider]
+DesktopId=org.flamingo.Store.desktop
+BusName=org.flamingo.Store.SearchProvider
+ObjectPath=/org/flamingo/Store/SearchProvider
+Version=2

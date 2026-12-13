@@ -1,0 +1,2584 @@
+/* bz-pacman-instance.c
+ *
+ * Copyright 2026 nykouu
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/*
+ * pacman's packages as a backend, beside Flatpak's (BzMultiBackend):
+ *
+ * - The apps of pacman's repositories: each app of the distribution's
+ *   AppStream catalogue (archlinux-appstream-data) whose package a
+ *   repository has (pacman -Sl, so a distribution's own repositories count:
+ *   CachyOS's builds of extra's packages are found as theirs).
+ * - The AUR: its list of every package (packages-meta-v1.json.gz, fetched
+ *   once a day), each package matched to an app of the catalogues (the
+ *   distribution's and the Flatpak remotes', as AsPool loads them) by its
+ *   name, the last part of the app's ID or the app's name, with the suffixes
+ *   of a build (-bin, -git…) dropped; and the system's packages from the AUR
+ *   (pacman -Qm), matched or not, for the Library.
+ *
+ * Every entry takes its app's AppStream ID, so the entry group of an app
+ * holds its Flatpaks, its package and its AUR builds, and the install
+ * dialog lists each as a source.
+ *
+ * Installing, updating and removing run pacman through pkexec. Updating a
+ * repository's package upgrades the system (pacman -Syu): Arch does not
+ * support partial upgrades. A package from the AUR is built only from
+ * the build files the user reviewed (bz-aur-review.c): its repositories'
+ * dependencies through pkexec, makepkg as the user, then pacman -U.
+ */
+
+#define G_LOG_DOMAIN  "FLAMINGO-STORE::PACMAN"
+#define BAZAAR_MODULE "entry"
+
+#include "config.h"
+
+#include <appstream.h>
+#include <flatpak.h>
+#include <glib/gi18n.h>
+#include <glib/gstdio.h>
+#include <json-glib/json-glib.h>
+#include <libsoup/soup.h>
+#include <string.h>
+
+#include "bz-appstream-parser.h"
+#include "bz-async-texture.h"
+#include "bz-aur-review.h"
+#include "bz-backend-notification.h"
+#include "bz-backend-transaction-op-payload.h"
+#include "bz-backend-transaction-op-progress-payload.h"
+#include "bz-pacman-entry.h"
+#include "bz-pacman-instance.h"
+#include "bz-repository.h"
+#include "env.h"
+#include "io.h"
+#include "util.h"
+
+/* (the list with each package's dependencies: which have a window) */
+#define AUR_META         "https://aur.archlinux.org/packages-meta-ext-v1.json.gz"
+#define AUR_META_MAX_AGE (24 * 60 * 60)
+
+struct _BzPacmanInstance
+{
+  GObject parent_instance;
+
+  DexScheduler *scheduler;
+
+  GMutex     notif_mutex;
+  GPtrArray *notif_channels;
+
+  /* the AUR's packages of no app the catalogues know, made into entries
+   * when a search finds them (bz_pacman_instance_search_aur()) */
+  GMutex      search_mutex;
+  GHashTable *searched; /* (locked search_mutex) package names */
+};
+
+static void backend_iface_init (BzBackendInterface *iface);
+
+G_DEFINE_FINAL_TYPE_WITH_CODE (
+    BzPacmanInstance,
+    bz_pacman_instance,
+    G_TYPE_OBJECT,
+    G_IMPLEMENT_INTERFACE (BZ_TYPE_BACKEND, backend_iface_init))
+
+BZ_DEFINE_DATA (
+    task,
+    Task,
+    {
+      BzPacmanInstance *self;
+      GCancellable     *cancellable;
+    },
+    BZ_RELEASE_DATA (self, g_object_unref);
+    BZ_RELEASE_DATA (cancellable, g_object_unref))
+
+BZ_DEFINE_DATA (
+    transaction,
+    Transaction,
+    {
+      BzPacmanInstance *self;
+      GCancellable     *cancellable;
+      GPtrArray        *installs;
+      GPtrArray        *updates;
+      GPtrArray        *removals;
+      DexChannel       *channel;
+    },
+    BZ_RELEASE_DATA (self, g_object_unref);
+    BZ_RELEASE_DATA (cancellable, g_object_unref);
+    BZ_RELEASE_DATA (installs, g_ptr_array_unref);
+    BZ_RELEASE_DATA (updates, g_ptr_array_unref);
+    BZ_RELEASE_DATA (removals, g_ptr_array_unref);
+    BZ_RELEASE_DATA (channel, dex_unref))
+
+/* ------------------------------------------------------------------ */
+/* commands */
+
+/* Runs @argv; its output in @out_output. Blocks: fibers only. */
+static gboolean
+run_command (const char *const *argv,
+             char              **out_output,
+             GCancellable       *cancellable,
+             GError            **error)
+{
+  g_autoptr (GSubprocessLauncher) launcher = NULL;
+  g_autoptr (GSubprocess) subprocess       = NULL;
+  g_autofree char *output                  = NULL;
+
+  launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+                                        G_SUBPROCESS_FLAGS_STDERR_MERGE);
+  /* (its messages in English: the error dialog quotes them) */
+  g_subprocess_launcher_setenv (launcher, "LC_ALL", "C.UTF-8", TRUE);
+  subprocess = g_subprocess_launcher_spawnv (launcher, argv, error);
+  if (subprocess == NULL)
+    return FALSE;
+  if (!g_subprocess_communicate_utf8 (subprocess, NULL, cancellable, &output, NULL, error))
+    return FALSE;
+  if (!g_subprocess_get_successful (subprocess))
+    {
+      gsize len = output != NULL ? strlen (output) : 0;
+
+      /* the end of the output says what went wrong */
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, "%s failed: %s", argv[0],
+                   g_strstrip (output != NULL ? output + (len > 1200 ? len - 1200 : 0) : (char *) ""));
+      return FALSE;
+    }
+  if (out_output != NULL)
+    *out_output = g_steal_pointer (&output);
+  return TRUE;
+}
+
+typedef struct
+{
+  char *repo;
+  char *version;
+  char *installed_version; /* (nullable) */
+} SyncPackage;
+
+static void
+sync_package_free (SyncPackage *pkg)
+{
+  g_free (pkg->repo);
+  g_free (pkg->version);
+  g_free (pkg->installed_version);
+  g_free (pkg);
+}
+
+/* The repositories' packages, pacman -Sl: name to (SyncPackage), the first
+ * repository having one being the one pacman installs it from */
+static GHashTable *
+read_sync_packages (GCancellable *cancellable,
+                    GError      **error)
+{
+  const char *argv[]            = { "pacman", "-Sl", NULL };
+  g_autofree char *output       = NULL;
+  g_auto (GStrv) lines          = NULL;
+  g_autoptr (GHashTable) result = NULL;
+
+  if (!run_command (argv, &output, cancellable, error))
+    return NULL;
+
+  result = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) sync_package_free);
+  lines  = g_strsplit (output, "\n", -1);
+  for (guint i = 0; lines[i] != NULL; i++)
+    {
+      g_auto (GStrv) parts = g_strsplit (lines[i], " ", 4);
+      SyncPackage *pkg     = NULL;
+
+      if (g_strv_length (parts) < 3 || g_hash_table_contains (result, parts[1]))
+        continue;
+
+      pkg          = g_new0 (SyncPackage, 1);
+      pkg->repo    = g_strdup (parts[0]);
+      pkg->version = g_strdup (parts[2]);
+      /* "[installed]", or "[installed: OLD-VERSION]" when it differs */
+      if (parts[3] != NULL && g_str_has_prefix (parts[3], "[installed"))
+        {
+          if (g_str_has_prefix (parts[3], "[installed: "))
+            pkg->installed_version = g_strndup (parts[3] + strlen ("[installed: "),
+                                                strlen (parts[3]) - strlen ("[installed: ") - 1);
+          else
+            pkg->installed_version = g_strdup (parts[2]);
+        }
+      g_hash_table_insert (result, g_strdup (parts[1]), pkg);
+    }
+
+  return g_steal_pointer (&result);
+}
+
+/* The installed packages, pacman -Q (or -Qm, those of no repository):
+ * name to version */
+static GHashTable *
+read_local_packages (gboolean      foreign_only,
+                     GCancellable *cancellable,
+                     GError      **error)
+{
+  const char *argv[]            = { "pacman", foreign_only ? "-Qm" : "-Q", NULL };
+  g_autofree char *output       = NULL;
+  g_auto (GStrv) lines          = NULL;
+  g_autoptr (GHashTable) result = NULL;
+  g_autoptr (GError) local_error = NULL;
+
+  result = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+
+  /* (pacman -Qm with none says so with a failure) */
+  if (!run_command (argv, &output, cancellable, &local_error))
+    {
+      if (foreign_only && !g_cancellable_is_cancelled (cancellable))
+        return g_steal_pointer (&result);
+      g_propagate_error (error, g_steal_pointer (&local_error));
+      return NULL;
+    }
+
+  lines = g_strsplit (output, "\n", -1);
+  for (guint i = 0; lines[i] != NULL; i++)
+    {
+      g_auto (GStrv) parts = g_strsplit (lines[i], " ", 2);
+
+      if (g_strv_length (parts) == 2)
+        g_hash_table_insert (result, g_strdup (parts[0]), g_strdup (parts[1]));
+    }
+
+  return g_steal_pointer (&result);
+}
+
+/* pacman's comparison of two versions */
+static int
+vercmp (const char *a,
+        const char *b)
+{
+  const char *argv[]      = { "vercmp", a, b, NULL };
+  g_autofree char *output = NULL;
+
+  if (a == NULL || b == NULL || !run_command (argv, &output, NULL, NULL))
+    return g_strcmp0 (a, b);
+  return (int) g_ascii_strtoll (output, NULL, 10);
+}
+
+/* ------------------------------------------------------------------ */
+/* the AUR's list */
+
+/*
+ * The AUR's list of every package, kept as one line a package: name,
+ * package base, version, description, URL. Fetched once a day, read one
+ * object at a time as it arrives, so its 60 MB of JSON are never in memory
+ * at once. Its popularity comes last: a search shows the most popular
+ * first.
+ */
+enum
+{
+  META_NAME,
+  META_BASE,
+  META_VERSION,
+  META_DESCRIPTION,
+  META_URL,
+  META_PROVIDES,   /* what it provides, names without versions, comma-separated */
+  META_GUI,        /* 1: an app with a window, 0: anything else */
+  META_POPULARITY,
+  META_LAST
+};
+
+static char *base_name (const char *name);
+static char *url_key (const char *url);
+static gboolean is_forge_key (const char *key);
+static void share_gui (GString *out);
+
+static char *
+aur_meta_filename (void)
+{
+  return g_build_filename (g_get_user_cache_dir (), APPLICATION_ID, "aur-packages-5.tsv", NULL);
+}
+
+/* The unique IDs of the entries made last, one a line: the packages of
+ * the system's which are apps, the only ones the list of updates has */
+static char *
+app_ids_filename (void)
+{
+  return g_build_filename (g_get_user_cache_dir (), APPLICATION_ID, "pacman-apps.txt", NULL);
+}
+
+static void
+meta_append_field (GString    *out,
+                   const char *value,
+                   gboolean    last)
+{
+  for (const char *c = value != NULL ? value : ""; *c != '\0'; c++)
+    g_string_append_c (out, (*c == '\t' || *c == '\n' || *c == '\r') ? ' ' : *c);
+  g_string_append_c (out, last ? '\n' : '\t');
+}
+
+/* Whether an AUR package is an app with a window, from what it depends on:
+ * Pamac's Software Mode shows only the catalogue's desktop apps and leaves
+ * the AUR out; the AUR has no AppStream, but a program with a window needs
+ * a toolkit to draw it. Libraries, modules for languages, themes, fonts and
+ * plugins are none, whatever they need. */
+/* Whether a package's name says it is no app: a library, a language's
+ * module, a theme, a font, a plugin */
+static gboolean
+not_app_name (const char *name)
+{
+  static const char *not_apps_prefix[] = {
+    "lib", "python-", "python2-", "perl-", "ruby-", "nodejs-", "r-", "haskell-", "ocaml-",
+    "lua-", "php-", "java-", "qt5-", "qt6-", "kf5-", "kf6-", "gst-", "gtk-", "gtk2-",
+    "gtk3-", "gtk4-", "ttf-", "otf-", "fonts-", "linux-", "mingw-", "lib32-", "gnome-shell-extension",
+    "plasma5-applets", "plasma6-applets", "kwin-", "xfce4-", "obs-", "vim-", "neovim-", "emacs-", NULL
+  };
+  static const char *not_apps_suffix[] = {
+    "-theme", "-themes", "-icons", "-icon-theme", "-cursors", "-dkms", "-docs", "-doc",
+    "-headers", "-devel", "-plugin", "-plugins", "-extension", "-fonts", "-font", "-lang", NULL
+  };
+  g_autofree char *down = g_ascii_strdown (name, -1);
+
+  for (guint i = 0; not_apps_prefix[i] != NULL; i++)
+    if (g_str_has_prefix (down, not_apps_prefix[i]))
+      return TRUE;
+  for (guint i = 0; not_apps_suffix[i] != NULL; i++)
+    if (g_str_has_suffix (down, not_apps_suffix[i]))
+      return TRUE;
+  return FALSE;
+}
+
+/* @depends: what it needs to run and, for a build from source, to be
+ * built (a toolkit linked in statically is only in the second: cc3dsfs-git
+ * and SFML) */
+static gboolean
+is_gui_package (const char *name,
+                JsonArray  *depends)
+{
+  static const char *toolkits[] = {
+    "gtk2", "gtk3", "gtk4", "libadwaita-1", "libadwaita", "qt4", "qt5-base", "qt6-base",
+    "qt5-declarative", "qt6-declarative", "webkit2gtk", "webkit2gtk-4.1", "webkitgtk-6.0",
+    "tk", "fltk", "freeglut", "glfw", "zenity", "wine", "love", "godot", "hicolor-icon-theme",
+    "libappindicator-gtk3", "libayatana-appindicator", "sfml", "csfml", "raylib", "allegro", NULL
+  };
+  static const char *toolkit_prefix[] = {
+    "electron", "sdl", "wxwidgets", "wxgtk", "python-pyqt", "python-pyside", "pyside", "qt5-", "qt6-", NULL
+  };
+  g_autofree char *down = g_ascii_strdown (name, -1);
+
+  if (not_app_name (name))
+    return FALSE;
+  if (g_str_has_suffix (down, "-appimage"))
+    return TRUE;
+
+  for (guint i = 0; depends != NULL && i < json_array_get_length (depends); i++)
+    {
+      const char      *spec = json_array_get_string_element (depends, i);
+      g_autofree char *dep  = NULL;
+
+      if (spec == NULL)
+        continue;
+      dep = g_ascii_strdown (spec, strcspn (spec, "<>=:"));
+      for (guint k = 0; toolkits[k] != NULL; k++)
+        if (g_strcmp0 (dep, toolkits[k]) == 0)
+          return TRUE;
+      for (guint k = 0; toolkit_prefix[k] != NULL; k++)
+        if (g_str_has_prefix (dep, toolkit_prefix[k]))
+          return TRUE;
+    }
+  return FALSE;
+}
+
+/* Whether only the AUR's apps are shown (the user's choice; yes when the
+ * settings cannot be read) */
+static gboolean
+aur_apps_only (void)
+{
+  GSettingsSchemaSource *source      = g_settings_schema_source_get_default ();
+  g_autoptr (GSettingsSchema) schema = NULL;
+  g_autoptr (GSettings) settings     = NULL;
+
+  schema = source != NULL ? g_settings_schema_source_lookup (source, APPLICATION_ID, TRUE) : NULL;
+  if (schema == NULL || !g_settings_schema_has_key (schema, "aur-apps-only"))
+    return TRUE;
+  settings = g_settings_new (APPLICATION_ID);
+  return g_settings_get_boolean (settings, "aur-apps-only");
+}
+
+static const char *
+str_member (JsonObject *obj,
+            const char *name)
+{
+  JsonNode *node = json_object_get_member (obj, name);
+
+  if (node == NULL || !JSON_NODE_HOLDS_VALUE (node) ||
+      json_node_get_value_type (node) != G_TYPE_STRING)
+    return NULL;
+  return json_node_get_string (node);
+}
+
+static gboolean
+aur_meta_download (const char   *filename,
+                   GCancellable *cancellable,
+                   GError      **error)
+{
+  g_autoptr (SoupSession) session   = NULL;
+  g_autoptr (SoupMessage) message   = NULL;
+  g_autoptr (GInputStream) body     = NULL;
+  g_autoptr (GZlibDecompressor) gz  = NULL;
+  g_autoptr (GInputStream) stream   = NULL;
+  g_autoptr (GString) object        = NULL;
+  g_autoptr (GString) out           = NULL;
+  g_autoptr (JsonParser) parser     = NULL;
+  g_autofree char *buf              = NULL;
+  g_autofree char *dir              = NULL;
+  guint            depth            = 0;
+  gboolean         in_string        = FALSE;
+  gboolean         escaped          = FALSE;
+  gssize           n                = 0;
+
+  session = soup_session_new ();
+  soup_session_set_user_agent (session, "Flamingo-Store");
+  message = soup_message_new (SOUP_METHOD_GET, AUR_META);
+  body    = soup_session_send (session, message, cancellable, error);
+  if (body == NULL)
+    return FALSE;
+  if (soup_message_get_status (message) != SOUP_STATUS_OK)
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, "%s answered %u",
+                   AUR_META, soup_message_get_status (message));
+      return FALSE;
+    }
+
+  gz     = g_zlib_decompressor_new (G_ZLIB_COMPRESSOR_FORMAT_GZIP);
+  stream = g_converter_input_stream_new (body, G_CONVERTER (gz));
+  object = g_string_new (NULL);
+  out    = g_string_sized_new (16 * 1024 * 1024);
+  parser = json_parser_new ();
+  buf    = g_malloc (64 * 1024);
+
+  while ((n = g_input_stream_read (stream, buf, 64 * 1024, cancellable, error)) > 0)
+    {
+      for (gssize i = 0; i < n; i++)
+        {
+          char c = buf[i];
+
+          if (depth >= 2)
+            g_string_append_c (object, c);
+          if (in_string)
+            {
+              if (escaped)
+                escaped = FALSE;
+              else if (c == '\\')
+                escaped = TRUE;
+              else if (c == '"')
+                in_string = FALSE;
+              continue;
+            }
+          if (c == '"')
+            in_string = TRUE;
+          else if (c == '[' || c == '{')
+            {
+              depth++;
+              if (depth == 2)
+                {
+                  g_string_truncate (object, 0);
+                  g_string_append_c (object, c);
+                }
+            }
+          else if (c == ']' || c == '}')
+            {
+              if (depth > 0)
+                depth--;
+              if (depth == 1 && c == '}')
+                {
+                  JsonNode   *root = NULL;
+                  JsonObject *pkg  = NULL;
+
+                  if (!json_parser_load_from_data (parser, object->str, object->len, NULL))
+                    continue;
+                  root = json_parser_get_root (parser);
+                  if (root == NULL || !JSON_NODE_HOLDS_OBJECT (root))
+                    continue;
+                  pkg = json_node_get_object (root);
+                  if (str_member (pkg, "Name") == NULL)
+                    continue;
+
+                  meta_append_field (out, str_member (pkg, "Name"), FALSE);
+                  meta_append_field (out, str_member (pkg, "PackageBase"), FALSE);
+                  meta_append_field (out, str_member (pkg, "Version"), FALSE);
+                  meta_append_field (out, str_member (pkg, "Description"), FALSE);
+                  meta_append_field (out, str_member (pkg, "URL"), FALSE);
+                  {
+                    g_autoptr (JsonArray) deps = json_array_new ();
+
+                    JsonNode  *prov_node = json_object_get_member (pkg, "Provides");
+                    JsonArray *provides  = prov_node != NULL && JSON_NODE_HOLDS_ARRAY (prov_node)
+                                               ? json_node_get_array (prov_node)
+                                               : NULL;
+                    g_autoptr (GString) names = g_string_new (NULL);
+
+                    /* (what it needs to run, and to be built) */
+                    for (const char *const *m = (const char *const[]) { "Depends", "MakeDepends", NULL }; *m != NULL; m++)
+                      {
+                        JsonNode *node = json_object_get_member (pkg, *m);
+
+                        if (node == NULL || !JSON_NODE_HOLDS_ARRAY (node))
+                          continue;
+                        for (guint k = 0; k < json_array_get_length (json_node_get_array (node)); k++)
+                          {
+                            const char *d = json_array_get_string_element (json_node_get_array (node), k);
+
+                            if (d != NULL)
+                              json_array_add_string_element (deps, d);
+                          }
+                      }
+
+                    /* (what it provides: obs-studio-browser is an obs-studio) */
+                    for (guint k = 0; provides != NULL && k < json_array_get_length (provides); k++)
+                      {
+                        const char *spec = json_array_get_string_element (provides, k);
+
+                        if (spec == NULL || *spec == '\0')
+                          continue;
+                        if (names->len > 0)
+                          g_string_append_c (names, ',');
+                        g_string_append_len (names, spec, strcspn (spec, "<>=:,"));
+                      }
+                    meta_append_field (out, names->str, FALSE);
+                    meta_append_field (out, is_gui_package (str_member (pkg, "Name"), deps) ? "1" : "0", FALSE);
+                  }
+                  {
+                    char popularity[G_ASCII_DTOSTR_BUF_SIZE];
+
+                    g_ascii_dtostr (popularity, sizeof (popularity),
+                                    json_object_get_double_member_with_default (pkg, "Popularity", 0));
+                    meta_append_field (out, popularity, TRUE);
+                  }
+                }
+            }
+        }
+    }
+  if (n < 0)
+    return FALSE;
+  if (out->len == 0)
+    {
+      g_set_error_literal (error, G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                           "The AUR's list of packages is empty");
+      return FALSE;
+    }
+
+  share_gui (out);
+
+  dir = g_path_get_dirname (filename);
+  g_mkdir_with_parents (dir, 0755);
+  return g_file_set_contents (filename, out->str, out->len, error);
+}
+
+/* The key a project's packages share: the name without -bin, -git… and,
+ * for a forge, the project (cc3dsfs-bin is the app cc3dsfs-git is) */
+static char *
+project_key (const char *name,
+             const char *url)
+{
+  g_autofree char *base = base_name (name);
+  g_autofree char *ukey = url_key (url);
+
+  return g_strdup_printf ("%s\t%s", base, is_forge_key (ukey) ? ukey : "");
+}
+
+/* A package of a project one of whose other packages is an app is an app
+ * too: a -bin has no toolkit among what it needs when it bundles its own
+ * (cc3dsfs-bin), and its -git does */
+static void
+share_gui (GString *out)
+{
+  g_autoptr (GHashTable) apps = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  g_autoptr (GString) shared  = NULL;
+  g_auto (GStrv) lines        = g_strsplit (out->str, "\n", -1);
+  guint promoted              = 0;
+
+  for (guint i = 0; lines[i] != NULL; i++)
+    {
+      g_auto (GStrv) f = g_strsplit (lines[i], "\t", META_LAST);
+
+      if (g_strv_length (f) == META_LAST && g_strcmp0 (f[META_GUI], "1") == 0)
+        g_hash_table_add (apps, project_key (f[META_NAME], f[META_URL]));
+    }
+
+  shared = g_string_sized_new (out->len);
+  for (guint i = 0; lines[i] != NULL; i++)
+    {
+      g_auto (GStrv) f = g_strsplit (lines[i], "\t", META_LAST);
+
+      if (g_strv_length (f) == META_LAST && g_strcmp0 (f[META_GUI], "0") == 0 &&
+          !not_app_name (f[META_NAME]))
+        {
+          g_autofree char *key = project_key (f[META_NAME], f[META_URL]);
+
+          if (g_hash_table_contains (apps, key))
+            {
+              g_free (f[META_GUI]);
+              f[META_GUI] = g_strdup ("1");
+              promoted++;
+            }
+        }
+      if (*lines[i] == '\0')
+        continue;
+      for (guint k = 0; f[k] != NULL; k++)
+        {
+          g_string_append (shared, f[k]);
+          g_string_append_c (shared, f[k + 1] != NULL ? '\t' : '\n');
+        }
+    }
+  g_debug ("AUR list: %u packages are apps as their project's others are", promoted);
+  g_string_assign (out, shared->str);
+}
+
+/* The list, fetched again once it is a day old; the one there is when the
+ * AUR cannot be reached. NULL when there is none. */
+static GMappedFile *
+aur_meta_load (GCancellable *cancellable)
+{
+  static GMutex    download_mutex;
+  g_autofree char *filename      = aur_meta_filename ();
+  g_autoptr (GError) local_error = NULL;
+  GStatBuf st                    = { 0 };
+  gboolean exists                = FALSE;
+
+  /* (a search and the refresh can want it at once: one fetches it) */
+  g_mutex_lock (&download_mutex);
+  exists = g_stat (filename, &st) == 0;
+  if (!exists || g_get_real_time () / G_USEC_PER_SEC - st.st_mtime > AUR_META_MAX_AGE)
+    {
+      if (!aur_meta_download (filename, cancellable, &local_error))
+        g_warning ("Could not fetch the AUR's list of packages: %s", local_error->message);
+      else
+        {
+          /* the list in the form of earlier builds */
+          for (const char *const *old = (const char *const[]) { "aur-packages.tsv", "aur-packages-2.tsv", "aur-packages-3.tsv", "aur-packages-4.tsv", NULL };
+               *old != NULL; old++)
+            {
+              g_autofree char *path = g_build_filename (g_get_user_cache_dir (), APPLICATION_ID, *old, NULL);
+
+              g_unlink (path);
+            }
+        }
+    }
+  g_mutex_unlock (&download_mutex);
+
+  return g_mapped_file_new (filename, FALSE, NULL);
+}
+
+/* ------------------------------------------------------------------ */
+/* the catalogues */
+
+/* The package's name without the suffixes the AUR gives builds of the same
+ * program: firefox-nightly-bin is firefox */
+static char *
+base_name (const char *name)
+{
+  const char *suffixes[] = { "-bin", "-git", "-appimage", "-nightly", "-beta", "-stable", "-wayland", "-electron", NULL };
+  g_autofree char *base  = g_ascii_strdown (name, -1);
+  gboolean again         = TRUE;
+
+  while (again)
+    {
+      again = FALSE;
+      for (guint i = 0; suffixes[i] != NULL; i++)
+        {
+          if (g_str_has_suffix (base, suffixes[i]) && strlen (base) > strlen (suffixes[i]))
+            {
+              base[strlen (base) - strlen (suffixes[i])] = '\0';
+              again                                      = TRUE;
+            }
+        }
+    }
+  return g_steal_pointer (&base);
+}
+
+/* A name with only its letters and digits, in lower case: the same name
+ * however it is written (unofficial-homestuck-collection is
+ * UnofficialHomestuckCollection) */
+static char *
+squash (const char *name)
+{
+  GString *out = g_string_new (NULL);
+
+  for (const char *c = name; c != NULL && *c != '\0'; c++)
+    if (g_ascii_isalnum (*c))
+      g_string_append_c (out, g_ascii_tolower (*c));
+  return g_string_free (out, FALSE);
+}
+
+/* A project's address in one form: no scheme, www, query, trailing slash
+ * or .git; for a forge, its owner and project only (github.com/o/r/issues
+ * is github.com/o/r). NULL for none. */
+static char *
+url_key (const char *url)
+{
+  g_autofree char *down = NULL;
+  char            *rest = NULL;
+  char            *cut  = NULL;
+
+  if (url == NULL || *url == '\0')
+    return NULL;
+  down = g_ascii_strdown (url, -1);
+  rest = strstr (down, "://") != NULL ? strstr (down, "://") + 3 : down;
+  if (g_str_has_prefix (rest, "www."))
+    rest += 4;
+  if ((cut = strpbrk (rest, "?#")) != NULL)
+    *cut = '\0';
+  while (*rest != '\0' && rest[strlen (rest) - 1] == '/')
+    rest[strlen (rest) - 1] = '\0';
+  if (g_str_has_suffix (rest, ".git"))
+    rest[strlen (rest) - 4] = '\0';
+
+  if (g_str_has_prefix (rest, "github.com/") || g_str_has_prefix (rest, "gitlab.com/") ||
+      g_str_has_prefix (rest, "codeberg.org/"))
+    {
+      g_auto (GStrv) parts = g_strsplit (rest, "/", 4);
+
+      if (parts[1] == NULL || parts[2] == NULL || *parts[2] == '\0')
+        return NULL;   /* (an owner's page names no project) */
+      return g_strdup_printf ("%s/%s/%s", parts[0], parts[1], parts[2]);
+    }
+  /* (a site's root alone, or a path in it) */
+  return *rest != '\0' ? g_strdup (rest) : NULL;
+}
+
+static gboolean
+is_forge_key (const char *key)
+{
+  return key != NULL && (g_str_has_prefix (key, "github.com/") || g_str_has_prefix (key, "gitlab.com/") ||
+                         g_str_has_prefix (key, "codeberg.org/"));
+}
+
+/* Whether an AUR package found for @cpt by its name alone is another
+ * program of the same name: its project is on a forge, and @cpt names a
+ * project on one too, never that one (the Qt style darkly is not Flathub's
+ * art.darkly.Darkly, which is github.com/darkly-art/darkly) */
+static gboolean
+forge_conflict (AsComponent *cpt,
+                const char  *aur_url)
+{
+  g_autofree char *aur_key = url_key (aur_url);
+  gboolean         forge   = FALSE;
+
+  if (!is_forge_key (aur_key))
+    return FALSE;
+  for (const AsUrlKind *kind = (const AsUrlKind[]) { AS_URL_KIND_HOMEPAGE, AS_URL_KIND_VCS_BROWSER,
+                                                     AS_URL_KIND_BUGTRACKER, AS_URL_KIND_CONTRIBUTE,
+                                                     AS_URL_KIND_HELP, AS_URL_KIND_UNKNOWN };
+       *kind != AS_URL_KIND_UNKNOWN; kind++)
+    {
+      g_autofree char *key = url_key (as_component_get_url (cpt, *kind));
+
+      /* (Flathub's packaging of it says nothing of the project) */
+      if (!is_forge_key (key) || g_str_has_prefix (key, "github.com/flathub/"))
+        continue;
+      if (g_strcmp0 (key, aur_key) == 0)
+        return FALSE;
+      forge = TRUE;
+    }
+  return forge;
+}
+
+/* The names a package of @cpt may have: its package names, the last part
+ * of its ID (org.gnome.Fractal is fractal) and its name as a package name
+ * (Visual Studio Code is visual-studio-code), in lower case */
+static GPtrArray *
+component_keys (AsComponent *cpt)
+{
+  GPtrArray *keys          = g_ptr_array_new_with_free_func (g_free);
+  gchar    **pkgnames      = as_component_get_pkgnames (cpt);
+  const char *id           = as_component_get_id (cpt);
+  const char *name         = as_component_get_name (cpt);
+  g_autofree char *trimmed = g_strdup (id != NULL ? id : "");
+  const char *last         = NULL;
+
+  for (guint i = 0; pkgnames != NULL && pkgnames[i] != NULL; i++)
+    g_ptr_array_add (keys, g_ascii_strdown (pkgnames[i], -1));
+
+  /* (a .desktop suffix of old IDs dropped) */
+  if (g_str_has_suffix (trimmed, ".desktop"))
+    trimmed[strlen (trimmed) - strlen (".desktop")] = '\0';
+  last = strrchr (trimmed, '.');
+  if (last != NULL && last[1] != '\0')
+    g_ptr_array_add (keys, g_ascii_strdown (last + 1, -1));
+
+  /* (the name's words joined by single dashes: Code - OSS is code-oss) */
+  if (name != NULL && *name != '\0')
+    {
+      g_autofree char *down = g_utf8_strdown (name, -1);
+      g_autoptr (GString) flat = g_string_new (NULL);
+
+      for (const char *c = down; *c != '\0'; c++)
+        {
+          if (g_ascii_isalnum (*c) || (guchar) *c >= 0x80 || *c == '.' || *c == '+')
+            g_string_append_c (flat, *c);
+          else if (flat->len > 0 && flat->str[flat->len - 1] != '-')
+            g_string_append_c (flat, '-');
+        }
+      while (flat->len > 0 && flat->str[flat->len - 1] == '-')
+        g_string_truncate (flat, flat->len - 1);
+      if (flat->len > 0)
+        g_ptr_array_add (keys, g_string_free (g_steal_pointer (&flat), FALSE));
+    }
+
+  return keys;
+}
+
+/* Where the catalogue of @cpt keeps its icons: the distribution's under
+ * /usr/share/swcatalog/icons/ORIGIN, a Flatpak remote's in its AppStream
+ * folder */
+static char *
+icon_dir_for (AsComponent *cpt)
+{
+  const char *origin   = as_component_get_origin (cpt);
+  g_autofree char *dir = NULL;
+
+  if (origin == NULL)
+    return g_strdup ("/usr/share/swcatalog/icons");
+
+  dir = g_build_filename ("/usr/share/swcatalog/icons", origin, NULL);
+  if (g_file_test (dir, G_FILE_TEST_IS_DIR))
+    return g_steal_pointer (&dir);
+
+  g_free (dir);
+  dir = g_build_filename ("/var/lib/flatpak/appstream", origin,
+                          flatpak_get_default_arch (), "active", NULL);
+  return g_steal_pointer (&dir);
+}
+
+/* An app's ID as Flatpak names it: the .desktop that old catalogue IDs
+ * carry dropped (com.github.wwmm.easyeffects.desktop is the Flatpak
+ * com.github.wwmm.easyeffects), so a package and the Flatpak share one
+ * listing */
+static char *
+plain_app_id (const char *id)
+{
+  if (id == NULL)
+    return NULL;
+  if (g_str_has_suffix (id, ".desktop") && strlen (id) > strlen (".desktop"))
+    return g_strndup (id, strlen (id) - strlen (".desktop"));
+  return g_strdup (id);
+}
+
+static gboolean
+is_flatpak_component (AsComponent *cpt)
+{
+  return as_component_get_bundle (cpt, AS_BUNDLE_KIND_FLATPAK) != NULL;
+}
+
+static char *
+name_key (AsComponent *cpt)
+{
+  const char *name = as_component_get_name (cpt);
+
+  return name != NULL && *name != '\0' ? g_utf8_casefold (name, -1) : NULL;
+}
+
+/* The Flatpak of the app a distribution's catalogue names otherwise
+ * (Arch's discord.desktop is Flathub's com.discordapp.Discord): one of the
+ * same name whose project address is the same, or, when the distribution's
+ * gives none, whose ID ends in the package's name. NULL when its ID is
+ * already a Flatpak's, or none is sure. */
+static AsComponent *
+flatpak_twin (AsComponent *cpt,
+              const char  *pkgname,
+              GHashTable  *flatpak_ids,
+              GHashTable  *flatpak_by_name)
+{
+  g_autofree char *id       = plain_app_id (as_component_get_id (cpt));
+  g_autofree char *nkey     = name_key (cpt);
+  g_autofree char *home     = url_key (as_component_get_url (cpt, AS_URL_KIND_HOMEPAGE));
+  g_autofree char *pkg_flat = squash (pkgname);
+  GPtrArray       *same     = NULL;
+
+  if (is_flatpak_component (cpt) || id == NULL || g_hash_table_contains (flatpak_ids, id) || nkey == NULL)
+    return NULL;
+  same = g_hash_table_lookup (flatpak_by_name, nkey);
+  for (guint i = 0; same != NULL && i < same->len; i++)
+    {
+      AsComponent     *fp      = g_ptr_array_index (same, i);
+      g_autofree char *fp_home = url_key (as_component_get_url (fp, AS_URL_KIND_HOMEPAGE));
+      g_autofree char *fp_id   = plain_app_id (as_component_get_id (fp));
+      const char      *last    = fp_id != NULL ? strrchr (fp_id, '.') : NULL;
+      g_autofree char *last_flat = squash (last != NULL ? last + 1 : fp_id);
+
+      if (home != NULL && fp_home != NULL)
+        {
+          if (g_strcmp0 (home, fp_home) == 0)
+            return fp;
+        }
+      else if (home == NULL && *pkg_flat != '\0' && g_strcmp0 (pkg_flat, last_flat) == 0)
+        return fp;
+    }
+  return NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* icons of installed packages */
+
+/* What pacman recorded @name @version installed, relative to /: its local
+ * database's files list (no command run for each package) */
+static GPtrArray *
+installed_files (const char *name,
+                 const char *version)
+{
+  g_autofree char *path     = g_strdup_printf ("/var/lib/pacman/local/%s-%s/files", name, version);
+  g_autofree char *contents = NULL;
+  g_auto (GStrv) lines      = NULL;
+  GPtrArray       *files    = NULL;
+  gboolean         in_files = FALSE;
+
+  if (!g_file_get_contents (path, &contents, NULL, NULL))
+    return NULL;
+  files = g_ptr_array_new_with_free_func (g_free);
+  lines = g_strsplit (contents, "\n", -1);
+  for (guint i = 0; lines[i] != NULL; i++)
+    {
+      if (lines[i][0] == '%')
+        in_files = g_strcmp0 (lines[i], "%FILES%") == 0;
+      else if (in_files && lines[i][0] != '\0' && !g_str_has_suffix (lines[i], "/"))
+        g_ptr_array_add (files, g_strdup (lines[i]));
+    }
+  return files;
+}
+
+/* How good a file is as the icon @icon: a scalable one, then the biggest;
+ * -1 for none of it */
+static int
+icon_file_score (const char *file,
+                 const char *icon)
+{
+  g_autofree char *base  = g_path_get_basename (file);
+  g_autofree char *svg   = g_strconcat (icon, ".svg", NULL);
+  g_autofree char *png   = g_strconcat (icon, ".png", NULL);
+  const char      *sizes = NULL;
+
+  if (g_strcmp0 (base, svg) != 0 && g_strcmp0 (base, png) != 0)
+    return -1;
+  if (g_str_has_prefix (file, "usr/share/pixmaps/"))
+    return 1;
+  if (!g_str_has_prefix (file, "usr/share/icons/") || strstr (file, "/apps/") == NULL ||
+      strstr (file, "symbolic") != NULL)
+    return -1;
+  if (strstr (file, "/scalable/") != NULL)
+    return 10000;
+  /* (…/hicolor/256x256/apps/x.png, …/hicolor/256x256@2/apps/x.png) */
+  for (const char *c = file; c != NULL && *c != '\0'; c++)
+    if (*c == '/' && g_ascii_isdigit (c[1]))
+      {
+        sizes = c + 1;
+        break;
+      }
+  return sizes != NULL ? 2 + (int) g_ascii_strtoll (sizes, NULL, 10) : 2;
+}
+
+/* The icon an installed package's app shows: the one its .desktop file
+ * names, from the package's own files, else from the icon theme it
+ * installed it into. NULL for none. */
+static char *
+installed_icon (const char *name,
+                const char *version)
+{
+  g_autoptr (GPtrArray) files = installed_files (name, version);
+  g_autofree char *wanted     = squash (name);
+  g_autofree char *icon       = NULL;
+  g_autofree char *best       = NULL;
+  int              best_score = -1;
+
+  if (files == NULL)
+    return NULL;
+
+  /* the .desktop file of the app: the one named after the package, else
+   * the first one shown in menus */
+  for (guint pass = 0; pass < 2 && icon == NULL; pass++)
+    for (guint i = 0; i < files->len && icon == NULL; i++)
+      {
+        const char      *file      = g_ptr_array_index (files, i);
+        g_autofree char *full      = NULL;
+        g_autofree char *base      = NULL;
+        g_autofree char *base_flat = NULL;
+        g_autoptr (GKeyFile) desktop = NULL;
+
+        if (!g_str_has_prefix (file, "usr/share/applications/") || !g_str_has_suffix (file, ".desktop"))
+          continue;
+        base = g_path_get_basename (file);
+        base[strlen (base) - strlen (".desktop")] = '\0';
+        base_flat = squash (strrchr (base, '.') != NULL ? strrchr (base, '.') + 1 : base);
+        if (pass == 0 && strstr (wanted, base_flat) == NULL && strstr (base_flat, wanted) == NULL)
+          continue;
+
+        full    = g_strconcat ("/", file, NULL);
+        desktop = g_key_file_new ();
+        if (!g_key_file_load_from_file (desktop, full, G_KEY_FILE_NONE, NULL) ||
+            g_key_file_get_boolean (desktop, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NO_DISPLAY, NULL))
+          continue;
+        icon = g_key_file_get_string (desktop, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_ICON, NULL);
+        if (icon != NULL && *icon == '\0')
+          g_clear_pointer (&icon, g_free);
+      }
+  if (icon == NULL)
+    return NULL;
+
+  /* (a path of its own) */
+  if (g_path_is_absolute (icon))
+    return g_file_test (icon, G_FILE_TEST_IS_REGULAR) ? g_steal_pointer (&icon) : NULL;
+
+  for (guint i = 0; i < files->len; i++)
+    {
+      const char *file  = g_ptr_array_index (files, i);
+      int         score = icon_file_score (file, icon);
+
+      if (score > best_score)
+        {
+          g_free (best);
+          best       = g_strconcat ("/", file, NULL);
+          best_score = score;
+        }
+    }
+  if (best != NULL && g_file_test (best, G_FILE_TEST_IS_REGULAR))
+    return g_steal_pointer (&best);
+
+  /* (an icon another package installed: the theme's) */
+  for (const char *const *dir = (const char *const[]) { "scalable", "512x512", "256x256", "128x128",
+                                                        "96x96", "64x64", "48x48", NULL };
+       *dir != NULL; dir++)
+    for (const char *const *ext = (const char *const[]) { "svg", "png", NULL }; *ext != NULL; ext++)
+      {
+        g_autofree char *path = g_strdup_printf ("/usr/share/icons/hicolor/%s/apps/%s.%s", *dir, icon, *ext);
+
+        if (g_file_test (path, G_FILE_TEST_IS_REGULAR))
+          return g_steal_pointer (&path);
+      }
+  for (const char *const *ext = (const char *const[]) { "svg", "png", NULL }; *ext != NULL; ext++)
+    {
+      g_autofree char *path = g_strdup_printf ("/usr/share/pixmaps/%s.%s", icon, *ext);
+
+      if (g_file_test (path, G_FILE_TEST_IS_REGULAR))
+        return g_steal_pointer (&path);
+    }
+  return NULL;
+}
+
+/* An entry no catalogue gave an icon: its installed package's */
+static void
+set_installed_icon (BzEntry    *entry,
+                    const char *name,
+                    const char *version)
+{
+  g_autofree char *path            = NULL;
+  g_autofree char *module_dir      = NULL;
+  g_autofree char *hash            = NULL;
+  g_autofree char *cache_name      = NULL;
+  g_autoptr (GFile) source         = NULL;
+  g_autoptr (GFile) cache_into     = NULL;
+  g_autoptr (BzAsyncTexture) image = NULL;
+
+  if (bz_entry_get_icon_paintable (entry) != NULL || (path = installed_icon (name, version)) == NULL)
+    return;
+  module_dir = bz_dup_module_dir ();
+  hash       = g_compute_checksum_for_string (G_CHECKSUM_MD5, path, -1);
+  cache_name = g_strdup_printf ("installed-icon-%s%s", hash, g_str_has_suffix (path, ".svg") ? ".svg" : ".png");
+  source     = g_file_new_for_path (path);
+  cache_into = g_file_new_build_filename (module_dir, bz_entry_get_unique_id_checksum (entry), cache_name, NULL);
+  image      = bz_async_texture_new_lazy (source, cache_into);
+  g_object_set (entry, "icon-paintable", image, NULL);
+}
+
+/* ------------------------------------------------------------------ */
+/* entries */
+
+static BzEntry *
+make_entry (const char  *repo,
+            const char  *name,
+            const char  *base,
+            const char  *version,
+            AsComponent *cpt,
+            const char  *description,
+            const char  *url)
+{
+  g_autofree char *plain_id         = NULL;
+  g_autoptr (BzPacmanEntry) entry   = NULL;
+  g_autofree char *unique_id        = NULL;
+  g_autofree char *checksum         = NULL;
+  g_autofree char *module_dir       = NULL;
+  g_autoptr (GError) local_error    = NULL;
+  const char      *id               = NULL;
+
+  entry     = bz_pacman_entry_new (repo, name, base, version);
+  /* (a catalogue's app is an app; the callers say for the others) */
+  bz_pacman_entry_set_gui (entry, cpt != NULL);
+  unique_id = bz_pacman_format_unique (repo, name);
+  checksum  = g_compute_checksum_for_string (G_CHECKSUM_MD5, unique_id, -1);
+
+  if (cpt != NULL)
+    {
+      g_autofree char *icon_dir = icon_dir_for (cpt);
+
+      plain_id   = plain_app_id (as_component_get_id (cpt));
+      id         = plain_id;
+      module_dir = bz_dup_module_dir ();
+      if (!bz_appstream_parser_populate_entry (BZ_ENTRY (entry), cpt, icon_dir, repo, module_dir,
+                                               checksum, id, BZ_ENTRY_KIND_APPLICATION, &local_error))
+        {
+          g_debug ("%s: %s", name, local_error->message);
+          return NULL;
+        }
+    }
+  else
+    {
+      /* a package of no app the catalogues know: its own, its name made
+       * readable for the AUR's */
+      g_autofree char *title = g_strcmp0 (repo, BZ_PACMAN_AUR_REPO) == 0
+                                   ? bz_pacman_clean_title (name, url, description)
+                                   : g_strdup (name);
+
+      /* (the AUR's -bin, -git… builds of one program share its ID, so one
+       * listing holds them all with its source menu) */
+      plain_id = g_strcmp0 (repo, BZ_PACMAN_AUR_REPO) == 0 ? bz_pacman_strip_variant (name) : g_strdup (name);
+      id       = plain_id;
+      g_object_set (entry,
+                    "title", title,
+                    "description", description,
+                    "url", url,
+                    NULL);
+    }
+
+  g_object_set (entry,
+                "kinds", BZ_ENTRY_KIND_APPLICATION,
+                "id", id,
+                "unique-id", unique_id,
+                "unique-id-checksum", checksum,
+                "remote-repo-name", repo,
+                "searchable", TRUE,
+                "reinstallable", TRUE,
+                NULL);
+
+  return BZ_ENTRY (g_steal_pointer (&entry));
+}
+
+static void
+send_notif_all (BzPacmanInstance      *self,
+                BzBackendNotification *notif)
+{
+  g_autoptr (GPtrArray) channels = NULL;
+
+  channels = g_ptr_array_new_with_free_func (dex_unref);
+  g_mutex_lock (&self->notif_mutex);
+  for (guint i = 0; i < self->notif_channels->len; i++)
+    g_ptr_array_add (channels, dex_ref (g_ptr_array_index (self->notif_channels, i)));
+  g_mutex_unlock (&self->notif_mutex);
+
+  /* (in order: each is queued before the next is sent) */
+  for (guint i = 0; i < channels->len; i++)
+    {
+      DexChannel *channel = g_ptr_array_index (channels, i);
+
+      if (dex_channel_can_send (channel))
+        dex_await (dex_channel_send (channel, dex_future_new_for_object (notif)), NULL);
+    }
+}
+
+static DexFuture *
+retrieve_entries_fiber (TaskData *data)
+{
+  gboolean apps_only = TRUE;
+  BzPacmanInstance *self              = data->self;
+  GCancellable     *cancellable       = data->cancellable;
+  g_autoptr (GError) local_error      = NULL;
+  g_autoptr (GHashTable) sync         = NULL;
+  g_autoptr (GHashTable) foreign      = NULL;
+  g_autoptr (GHashTable) local        = NULL;
+  g_autoptr (AsPool) pool             = NULL;
+  g_autoptr (AsComponentBox) box      = NULL;
+  g_autoptr (GHashTable) cpt_by_key   = NULL;
+  g_autoptr (GHashTable) cpt_by_url   = NULL;   /* a project's address, when only one app has it */
+  g_autoptr (GHashTable) url_shared   = NULL;
+  g_autoptr (GHashTable) packaged     = NULL;
+  g_autoptr (GHashTable) flatpak_ids  = NULL;   /* the Flatpak apps' IDs */
+  g_autoptr (GHashTable) flatpak_by_name = NULL; /* their names, casefolded: the apps of each */
+  g_autoptr (GPtrArray) entries       = NULL;
+  g_autoptr (GMappedFile) meta        = NULL;
+
+  sync = read_sync_packages (cancellable, &local_error);
+  if (sync == NULL)
+    return dex_future_new_for_error (g_steal_pointer (&local_error));
+  foreign = read_local_packages (TRUE, cancellable, &local_error);
+  if (foreign == NULL)
+    return dex_future_new_for_error (g_steal_pointer (&local_error));
+  local = read_local_packages (FALSE, cancellable, &local_error);
+  if (local == NULL)
+    return dex_future_new_for_error (g_steal_pointer (&local_error));
+
+  pool = as_pool_new ();
+  as_pool_set_flags (pool, AS_POOL_FLAG_LOAD_OS_CATALOG | AS_POOL_FLAG_LOAD_FLATPAK);
+  if (!as_pool_load (pool, cancellable, &local_error))
+    {
+      g_warning ("No AppStream catalogue to match packages to: %s", local_error->message);
+      g_clear_error (&local_error);
+    }
+  box = as_pool_get_components (pool);
+
+  entries    = g_ptr_array_new_with_free_func (g_object_unref);
+  cpt_by_key = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_object_unref);
+  cpt_by_url = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_object_unref);
+  url_shared = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  packaged   = g_hash_table_new (g_str_hash, g_str_equal);
+  flatpak_ids     = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  flatpak_by_name = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) g_ptr_array_unref);
+
+  for (guint i = 0; box != NULL && i < as_component_box_len (box); i++)
+    {
+      AsComponent     *cpt  = as_component_box_index (box, i);
+      g_autofree char *nkey = NULL;
+      GPtrArray       *same = NULL;
+
+      if (as_component_get_kind (cpt) != AS_COMPONENT_KIND_DESKTOP_APP ||
+          as_component_get_id (cpt) == NULL || !is_flatpak_component (cpt))
+        continue;
+      g_hash_table_add (flatpak_ids, plain_app_id (as_component_get_id (cpt)));
+      if ((nkey = name_key (cpt)) == NULL)
+        continue;
+      same = g_hash_table_lookup (flatpak_by_name, nkey);
+      if (same == NULL)
+        {
+          same = g_ptr_array_new_with_free_func (g_object_unref);
+          g_hash_table_replace (flatpak_by_name, g_steal_pointer (&nkey), same);
+        }
+      g_ptr_array_add (same, g_object_ref (cpt));
+    }
+
+  for (guint i = 0; box != NULL && i < as_component_box_len (box); i++)
+    {
+      AsComponent *cpt           = as_component_box_index (box, i);
+      gchar      **pkgnames      = NULL;
+      g_autoptr (GPtrArray) keys = NULL;
+
+      if (as_component_get_kind (cpt) != AS_COMPONENT_KIND_DESKTOP_APP ||
+          as_component_get_id (cpt) == NULL)
+        continue;
+
+      /* the repositories' packages of the app */
+      pkgnames = as_component_get_pkgnames (cpt);
+      for (guint j = 0; pkgnames != NULL && pkgnames[j] != NULL; j++)
+        {
+          SyncPackage *pkg = g_hash_table_lookup (sync, pkgnames[j]);
+          BzEntry     *entry = NULL;
+          AsComponent *twin  = NULL;
+
+          if (pkg == NULL || g_hash_table_contains (packaged, pkgnames[j]))
+            continue;
+          /* (named otherwise by the distribution: listed as the Flatpak's) */
+          twin  = flatpak_twin (cpt, pkgnames[j], flatpak_ids, flatpak_by_name);
+          entry = make_entry (pkg->repo, pkgnames[j], NULL, pkg->version, twin != NULL ? twin : cpt, NULL, NULL);
+          if (entry != NULL)
+            g_ptr_array_add (entries, entry);
+          g_hash_table_add (packaged, pkgnames[j]);
+        }
+
+      /* the names an AUR package of it may have; the first app of a name,
+       * or one with screenshots */
+      keys = component_keys (cpt);
+      for (guint j = 0; j < keys->len; j++)
+        {
+          const char  *key = g_ptr_array_index (keys, j);
+          AsComponent *had = g_hash_table_lookup (cpt_by_key, key);
+
+          g_autofree char *squashed = squash (key);
+          g_autofree char *skey     = g_strconcat ("~", squashed, NULL);
+          AsComponent *had_squashed = g_hash_table_lookup (cpt_by_key, skey);
+
+          if (had == NULL ||
+              (as_component_get_screenshots_all (had)->len == 0 &&
+               as_component_get_screenshots_all (cpt)->len > 0))
+            g_hash_table_replace (cpt_by_key, g_strdup (key), g_object_ref (cpt));
+          /* (the same, written without its punctuation) */
+          if (*squashed != '\0' &&
+              (had_squashed == NULL ||
+               (as_component_get_screenshots_all (had_squashed)->len == 0 &&
+                as_component_get_screenshots_all (cpt)->len > 0)))
+            g_hash_table_replace (cpt_by_key, g_steal_pointer (&skey), g_object_ref (cpt));
+        }
+
+      /* its project's addresses: homepage, sources, bug tracker */
+      for (const AsUrlKind *kind = (const AsUrlKind[]) { AS_URL_KIND_HOMEPAGE, AS_URL_KIND_VCS_BROWSER,
+                                                         AS_URL_KIND_BUGTRACKER, AS_URL_KIND_UNKNOWN };
+           *kind != AS_URL_KIND_UNKNOWN; kind++)
+        {
+          g_autofree char *ukey = url_key (as_component_get_url (cpt, *kind));
+          AsComponent     *had  = ukey != NULL ? g_hash_table_lookup (cpt_by_url, ukey) : NULL;
+
+          if (ukey == NULL || g_hash_table_contains (url_shared, ukey))
+            continue;
+          if (had == NULL)
+            g_hash_table_replace (cpt_by_url, g_strdup (ukey), g_object_ref (cpt));
+          else if (g_strcmp0 (as_component_get_id (had), as_component_get_id (cpt)) != 0)
+            {
+              /* (two apps at one address, like a desktop's site: neither) */
+              g_hash_table_remove (cpt_by_url, ukey);
+              g_hash_table_add (url_shared, g_steal_pointer (&ukey));
+            }
+        }
+    }
+
+  /* the AUR's packages of the catalogues' apps, and the system's */
+  meta      = aur_meta_load (cancellable);
+  apps_only = aur_apps_only ();
+  if (meta != NULL)
+    {
+      const char *contents = g_mapped_file_get_contents (meta);
+      const char *end      = contents + g_mapped_file_get_length (meta);
+
+      for (const char *line = contents; line < end;)
+        {
+          const char *nl            = memchr (line, '\n', end - line);
+          gsize       len           = nl != NULL ? (gsize) (nl - line) : (gsize) (end - line);
+          g_autofree char *copy     = g_strndup (line, len);
+          g_auto (GStrv) fields     = g_strsplit (copy, "\t", META_LAST);
+          g_autofree char *down     = NULL;
+          g_autofree char *base     = NULL;
+          AsComponent     *cpt      = NULL;
+          BzEntry         *entry    = NULL;
+
+          line += len + 1;
+          if (g_strv_length (fields) < META_LAST ||
+              g_hash_table_contains (sync, fields[META_NAME]))
+            continue;
+
+          down = g_ascii_strdown (fields[META_NAME], -1);
+          base = base_name (fields[META_NAME]);
+          cpt  = g_hash_table_lookup (cpt_by_key, down);
+          if (cpt == NULL)
+            cpt = g_hash_table_lookup (cpt_by_key, base);
+          /* (written otherwise: unofficial-homestuck-collection) */
+          for (const char *const *n = (const char *const[]) { down, base, NULL }; cpt == NULL && *n != NULL; n++)
+            {
+              g_autofree char *squashed = squash (*n);
+              g_autofree char *skey     = g_strconcat ("~", squashed, NULL);
+
+              if (*squashed != '\0')
+                cpt = g_hash_table_lookup (cpt_by_key, skey);
+            }
+          /* (a build that provides the app's package: obs-studio-browser) */
+          if (cpt == NULL && *fields[META_PROVIDES] != '\0')
+            {
+              g_auto (GStrv) provides = g_strsplit (fields[META_PROVIDES], ",", -1);
+
+              for (guint k = 0; cpt == NULL && provides[k] != NULL; k++)
+                {
+                  g_autofree char *pdown = g_ascii_strdown (provides[k], -1);
+
+                  cpt = g_hash_table_lookup (cpt_by_key, pdown);
+                }
+            }
+          /* (found by its name alone: not when its project is another) */
+          if (cpt != NULL && forge_conflict (cpt, fields[META_URL]))
+            cpt = NULL;
+          /* (the same project's address, when only one app has it) */
+          if (cpt == NULL)
+            {
+              g_autofree char *ukey = url_key (fields[META_URL]);
+
+              if (ukey != NULL)
+                cpt = g_hash_table_lookup (cpt_by_url, ukey);
+            }
+          /* (an app only the distribution's catalogue names so: the Flatpak's) */
+          if (cpt != NULL)
+            {
+              AsComponent *twin = flatpak_twin (cpt, base, flatpak_ids, flatpak_by_name);
+
+              if (twin != NULL)
+                cpt = twin;
+            }
+          if (cpt == NULL && !g_hash_table_contains (foreign, fields[META_NAME]))
+            continue;
+          /* (an installed package of no app the catalogues know: only an app) */
+          if (cpt == NULL && apps_only && g_strcmp0 (fields[META_GUI], "1") != 0)
+            continue;
+
+          entry = make_entry (BZ_PACMAN_AUR_REPO, fields[META_NAME], fields[META_BASE],
+                              fields[META_VERSION], cpt,
+                              fields[META_DESCRIPTION], fields[META_URL]);
+          if (entry != NULL)
+            {
+              if (cpt == NULL)
+                bz_pacman_entry_set_gui (BZ_PACMAN_ENTRY (entry), g_strcmp0 (fields[META_GUI], "1") == 0);
+              g_ptr_array_add (entries, entry);
+            }
+        }
+    }
+
+  g_debug ("%u entries of pacman's repositories and the AUR", entries->len);
+
+  /* (an installed one no catalogue gave an icon: the one it installed) */
+  for (guint i = 0; i < entries->len; i++)
+    {
+      BzEntry    *entry   = g_ptr_array_index (entries, i);
+      const char *name    = bz_pacman_entry_get_name (BZ_PACMAN_ENTRY (entry));
+      const char *version = g_hash_table_lookup (local, name);
+
+      if (version != NULL)
+        set_installed_icon (entry, name, version);
+    }
+
+  {
+    g_autoptr (GString) ids  = g_string_new (NULL);
+    g_autofree char *path    = app_ids_filename ();
+    g_autofree char *dir     = g_path_get_dirname (path);
+
+    for (guint i = 0; i < entries->len; i++)
+      g_string_append_printf (ids, "%s\n", bz_entry_get_unique_id (g_ptr_array_index (entries, i)));
+    g_mkdir_with_parents (dir, 0755);
+    if (!g_file_set_contents (path, ids->str, ids->len, &local_error))
+      {
+        g_warning ("%s", local_error->message);
+        g_clear_error (&local_error);
+      }
+  }
+
+  {
+    g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+    bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_TELL_INCOMING);
+    bz_backend_notification_set_n_incoming (notif, entries->len);
+    send_notif_all (self, notif);
+  }
+  for (guint i = 0; i < entries->len; i++)
+    {
+      g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+      bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_REPLACE_ENTRY);
+      bz_backend_notification_set_entry (notif, g_ptr_array_index (entries, i));
+      send_notif_all (self, notif);
+    }
+
+  return dex_future_new_true ();
+}
+
+/* The installed packages, by unique ID: those of a repository by it, the
+ * others as the AUR's */
+static DexFuture *
+retrieve_install_ids_fiber (TaskData *data)
+{
+  g_autoptr (GError) local_error = NULL;
+  g_autoptr (GHashTable) sync    = NULL;
+  g_autoptr (GHashTable) local   = NULL;
+  g_autoptr (GHashTable) ids     = NULL;
+  GHashTableIter iter;
+  gpointer       key   = NULL;
+  gpointer       value = NULL;
+
+  sync = read_sync_packages (data->cancellable, &local_error);
+  if (sync == NULL)
+    return dex_future_new_for_error (g_steal_pointer (&local_error));
+  local = read_local_packages (FALSE, data->cancellable, &local_error);
+  if (local == NULL)
+    return dex_future_new_for_error (g_steal_pointer (&local_error));
+
+  ids = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+  g_hash_table_iter_init (&iter, local);
+  while (g_hash_table_iter_next (&iter, &key, &value))
+    {
+      SyncPackage *pkg = g_hash_table_lookup (sync, key);
+
+      g_hash_table_replace (ids,
+                            bz_pacman_format_unique (pkg != NULL ? pkg->repo : BZ_PACMAN_AUR_REPO, key),
+                            g_strdup (value));
+    }
+
+  return dex_future_new_take_boxed (G_TYPE_HASH_TABLE, g_steal_pointer (&ids));
+}
+
+/* The packages with an update: a repository's newer version (from the lists
+ * pacman last synchronised), the AUR's newer version */
+static DexFuture *
+retrieve_update_ids_fiber (TaskData *data)
+{
+  g_autoptr (GError) local_error = NULL;
+  g_autoptr (GHashTable) sync    = NULL;
+  g_autoptr (GHashTable) foreign = NULL;
+  g_autoptr (GMappedFile) meta   = NULL;
+  g_autoptr (GPtrArray) ids      = NULL;
+  g_autoptr (GHashTable) apps    = NULL;
+  GHashTableIter iter;
+  gpointer       key   = NULL;
+  gpointer       value = NULL;
+
+  sync = read_sync_packages (data->cancellable, &local_error);
+  if (sync == NULL)
+    return dex_future_new_for_error (g_steal_pointer (&local_error));
+  foreign = read_local_packages (TRUE, data->cancellable, &local_error);
+  if (foreign == NULL)
+    return dex_future_new_for_error (g_steal_pointer (&local_error));
+
+  {
+    g_autofree char *path     = app_ids_filename ();
+    g_autofree char *contents = NULL;
+    g_auto (GStrv) lines      = NULL;
+
+    apps = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+    if (g_file_get_contents (path, &contents, NULL, NULL))
+      {
+        lines = g_strsplit (contents, "\n", -1);
+        for (guint i = 0; lines[i] != NULL; i++)
+          if (*lines[i] != '\0')
+            g_hash_table_add (apps, g_strdup (lines[i]));
+      }
+  }
+
+  ids = g_ptr_array_new_with_free_func (g_free);
+  g_hash_table_iter_init (&iter, sync);
+  while (g_hash_table_iter_next (&iter, &key, &value))
+    {
+      SyncPackage *pkg = value;
+
+      g_autofree char *unique_id = NULL;
+
+      if (pkg->installed_version == NULL ||
+          g_strcmp0 (pkg->installed_version, pkg->version) == 0)
+        continue;
+      unique_id = bz_pacman_format_unique (pkg->repo, key);
+      if (g_hash_table_contains (apps, unique_id))
+        g_ptr_array_add (ids, g_steal_pointer (&unique_id));
+      else
+        /* a package that is no app: in "Other Updates", by an ID that says
+         * all it needs (it has no entry in the cache) */
+        g_ptr_array_add (ids, g_strdup_printf (BZ_PACMAN_OTHER_UPDATE_PREFIX "%s::%s::%s::%s",
+                                               pkg->repo, (const char *) key,
+                                               pkg->installed_version, pkg->version));
+    }
+
+  if (g_hash_table_size (foreign) > 0)
+    {
+      g_autofree char *filename = aur_meta_filename ();
+
+      meta = g_mapped_file_new (filename, FALSE, NULL);
+    }
+  if (meta != NULL)
+    {
+      const char *contents = g_mapped_file_get_contents (meta);
+      const char *end      = contents + g_mapped_file_get_length (meta);
+
+      for (const char *line = contents; line < end;)
+        {
+          const char *nl        = memchr (line, '\n', end - line);
+          gsize       len       = nl != NULL ? (gsize) (nl - line) : (gsize) (end - line);
+          const char *tab       = memchr (line, '\t', len);
+          g_autofree char *name = NULL;
+          const char *installed = NULL;
+
+          if (tab != NULL)
+            {
+              name      = g_strndup (line, tab - line);
+              installed = g_hash_table_lookup (foreign, name);
+            }
+          if (installed != NULL)
+            {
+              g_autofree char *copy = g_strndup (line, len);
+              g_auto (GStrv) fields = g_strsplit (copy, "\t", META_LAST);
+
+              g_autofree char *unique_id = bz_pacman_format_unique (BZ_PACMAN_AUR_REPO, name);
+
+              if (g_strv_length (fields) < META_LAST || vercmp (fields[META_VERSION], installed) <= 0)
+                ;
+              else if (g_hash_table_contains (apps, unique_id))
+                g_ptr_array_add (ids, g_steal_pointer (&unique_id));
+              else
+                /* (one of no app: in "Other Updates", built from the
+                 * AUR once its build files were read) */
+                g_ptr_array_add (ids, g_strdup_printf (BZ_PACMAN_OTHER_UPDATE_PREFIX "%s::%s::%s::%s::%s",
+                                                       BZ_PACMAN_AUR_REPO, name, installed,
+                                                       fields[META_VERSION], fields[META_BASE]));
+            }
+          line += len + 1;
+        }
+    }
+
+  return dex_future_new_take_boxed (G_TYPE_PTR_ARRAY, g_steal_pointer (&ids));
+}
+
+static DexFuture *
+list_repositories_fiber (TaskData *data)
+{
+  const char *argv[]             = { "pacman-conf", "--repo-list", NULL };
+  g_autofree char *output        = NULL;
+  g_auto (GStrv) names           = NULL;
+  g_autoptr (GError) local_error = NULL;
+  g_autoptr (GListStore) repos   = NULL;
+
+  repos = g_list_store_new (BZ_TYPE_REPOSITORY);
+  if (!run_command (argv, &output, data->cancellable, &local_error))
+    return dex_future_new_for_error (g_steal_pointer (&local_error));
+
+  names = g_strsplit (output, "\n", -1);
+  for (guint i = 0; names[i] != NULL; i++)
+    {
+      g_autoptr (BzRepository) repo = NULL;
+      g_autofree char *title        = NULL;
+
+      if (*names[i] == '\0')
+        continue;
+      /* Translators: a repository of pacman's, e.g. "Pacman (extra)" */
+      title = g_strdup_printf (_ ("Pacman (%s)"), names[i]);
+      repo  = g_object_new (BZ_TYPE_REPOSITORY,
+                            "name", names[i],
+                            "title", title,
+                            "is-user", FALSE,
+                            NULL);
+      g_list_store_append (repos, repo);
+    }
+
+  {
+    g_autoptr (BzRepository) aur = g_object_new (BZ_TYPE_REPOSITORY,
+                                                 "name", BZ_PACMAN_AUR_REPO,
+                                                 "title", _ ("AUR"),
+                                                 "url", "https://aur.archlinux.org",
+                                                 "is-user", FALSE,
+                                                 NULL);
+    g_list_store_append (repos, aur);
+  }
+
+  return dex_future_new_take_object (g_steal_pointer (&repos));
+}
+
+/* ------------------------------------------------------------------ */
+/* transactions */
+
+static void
+send_op (TransactionData                *data,
+         BzBackendTransactionOpPayload  *op,
+         double                          progress,
+         const char                     *status)
+{
+  g_autoptr (BzBackendTransactionOpProgressPayload) payload = NULL;
+
+  if (data->channel == NULL)
+    return;
+  if (status == NULL)
+    {
+      dex_await (dex_channel_send (data->channel, dex_future_new_for_object (op)), NULL);
+      return;
+    }
+
+  payload = bz_backend_transaction_op_progress_payload_new ();
+  bz_backend_transaction_op_progress_payload_set_op (payload, op);
+  bz_backend_transaction_op_progress_payload_set_status (payload, status);
+  bz_backend_transaction_op_progress_payload_set_is_estimating (payload, progress <= 0.0);
+  bz_backend_transaction_op_progress_payload_set_progress (payload, progress);
+  bz_backend_transaction_op_progress_payload_set_total_progress (payload, progress);
+  bz_backend_transaction_op_progress_payload_set_start_time (payload, g_get_monotonic_time ());
+  dex_await (dex_channel_send (data->channel, dex_future_new_for_object (payload)), NULL);
+}
+
+/* Runs pacman through pkexec for @entries: one operation each, one command
+ * for all, as pacman does them together */
+static void
+run_operation (TransactionData           *data,
+               GPtrArray                 *entries,
+               const char *const         *pacman_args,
+               BzBackendNotificationKind  done_kind,
+               const char                *status,
+               GHashTable                *errored)
+{
+  g_autoptr (GPtrArray) argv     = NULL;
+  g_autoptr (GPtrArray) ops      = NULL;
+  g_autoptr (GError) local_error = NULL;
+  g_autoptr (GHashTable) local   = NULL;
+  gboolean ok                    = FALSE;
+
+  if (entries == NULL || entries->len == 0)
+    return;
+
+  argv = g_ptr_array_new ();
+  ops  = g_ptr_array_new_with_free_func (g_object_unref);
+  g_ptr_array_add (argv, (gpointer) "pkexec");
+  g_ptr_array_add (argv, (gpointer) "pacman");
+  for (guint i = 0; pacman_args[i] != NULL; i++)
+    g_ptr_array_add (argv, (gpointer) pacman_args[i]);
+
+  for (guint i = 0; i < entries->len; i++)
+    {
+      BzPacmanEntry *entry                          = g_ptr_array_index (entries, i);
+      g_autoptr (BzBackendTransactionOpPayload) op = bz_backend_transaction_op_payload_new ();
+
+      bz_backend_transaction_op_payload_set_entry (op, BZ_ENTRY (entry));
+      bz_backend_transaction_op_payload_set_name (op, bz_pacman_entry_get_name (entry));
+      send_op (data, op, 0.0, NULL);
+      send_op (data, op, 0.0, status);
+      g_ptr_array_add (ops, g_object_ref (op));
+      g_ptr_array_add (argv, (gpointer) bz_pacman_entry_get_name (entry));
+    }
+  g_ptr_array_add (argv, NULL);
+
+  ok    = run_command ((const char *const *) argv->pdata, NULL, data->cancellable, &local_error);
+  local = read_local_packages (FALSE, NULL, NULL);
+
+  for (guint i = 0; i < entries->len; i++)
+    {
+      BzPacmanEntry                 *entry = g_ptr_array_index (entries, i);
+      BzBackendTransactionOpPayload *op    = g_ptr_array_index (ops, i);
+
+      if (!ok)
+        {
+          g_object_set_data_full (G_OBJECT (op), "error", g_strdup (local_error->message), g_free);
+          g_hash_table_replace (errored, g_object_ref (entry), g_error_copy (local_error));
+          send_op (data, op, 1.0, NULL);
+          continue;
+        }
+
+      send_op (data, op, 1.0, NULL);
+      {
+        g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+        const char *version = local != NULL ? g_hash_table_lookup (local, bz_pacman_entry_get_name (entry)) : NULL;
+
+        bz_backend_notification_set_kind (notif, done_kind);
+        bz_backend_notification_set_unique_id (notif, bz_entry_get_unique_id (BZ_ENTRY (entry)));
+        if (version != NULL)
+          bz_backend_notification_set_version (notif, version);
+        send_notif_all (data->self, notif);
+      }
+    }
+}
+
+/* Splits @entries into the repositories' and the AUR's (in @out_aur when
+ * given; refused otherwise) */
+static GPtrArray *
+repository_entries (GPtrArray   *entries,
+                    GPtrArray   *out_aur,
+                    GHashTable  *errored)
+{
+  GPtrArray *repo_entries = g_ptr_array_new_with_free_func (g_object_unref);
+
+  for (guint i = 0; entries != NULL && i < entries->len; i++)
+    {
+      BzPacmanEntry *entry = g_ptr_array_index (entries, i);
+
+      if (!bz_pacman_entry_is_aur (entry))
+        g_ptr_array_add (repo_entries, g_object_ref (entry));
+      else if (out_aur != NULL)
+        g_ptr_array_add (out_aur, g_object_ref (entry));
+      else
+        g_hash_table_replace (
+            errored, g_object_ref (entry),
+            g_error_new (G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                         _ ("Updating %s from the AUR needs its new build files reviewed, "
+                            "which Flamingo Store cannot do from here yet"),
+                         bz_pacman_entry_get_name (entry)));
+    }
+  return repo_entries;
+}
+
+/* ------------------------------------------------------------------ */
+/* building from the AUR */
+
+/* Runs makepkg in @dir, its output in @log; stops it when cancelled */
+static gboolean
+run_makepkg (const char   *dir,
+             const char   *log,
+             GCancellable *cancellable,
+             GError      **error)
+{
+  g_autoptr (GSubprocessLauncher) launcher = NULL;
+  g_autoptr (GSubprocess) subprocess       = NULL;
+  /* no -s: the dependencies were installed before, with the user's
+   * consent; makepkg stops if one is still missing */
+  const char *argv[] = { "makepkg", "--force", "--noconfirm", "--nocolor", "--noprogressbar", NULL };
+
+  launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDERR_MERGE);
+  g_subprocess_launcher_setenv (launcher, "LC_ALL", "C.UTF-8", TRUE);
+  /* (the packages in the build folder, wherever makepkg.conf puts them) */
+  g_subprocess_launcher_setenv (launcher, "PKGDEST", dir, TRUE);
+  g_subprocess_launcher_set_cwd (launcher, dir);
+  g_subprocess_launcher_set_stdout_file_path (launcher, log);
+  subprocess = g_subprocess_launcher_spawnv (launcher, argv, error);
+  if (subprocess == NULL)
+    return FALSE;
+  if (!g_subprocess_wait (subprocess, cancellable, error))
+    {
+      g_subprocess_force_exit (subprocess);
+      return FALSE;
+    }
+  if (!g_subprocess_get_successful (subprocess))
+    {
+      g_autofree char *output = NULL;
+      gsize            len    = 0;
+
+      g_file_get_contents (log, &output, &len, NULL);
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, _ ("Building failed: %s"),
+                   g_strstrip (output != NULL ? output + (len > 1200 ? len - 1200 : 0) : (char *) ""));
+      return FALSE;
+    }
+  return TRUE;
+}
+
+/* The package file makepkg made for @name in @dir */
+static char *
+built_package (const char   *dir,
+               const char   *name,
+               GCancellable *cancellable,
+               GError      **error)
+{
+  g_autofree char *output = NULL;
+  g_auto (GStrv) lines    = NULL;
+  const char *argv[]      = { "makepkg", "--packagelist", NULL };
+  g_autoptr (GSubprocessLauncher) launcher = NULL;
+  g_autoptr (GSubprocess) subprocess       = NULL;
+
+  launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
+  g_subprocess_launcher_setenv (launcher, "PKGDEST", dir, TRUE);
+  g_subprocess_launcher_set_cwd (launcher, dir);
+  subprocess = g_subprocess_launcher_spawnv (launcher, argv, error);
+  if (subprocess == NULL ||
+      !g_subprocess_communicate_utf8 (subprocess, NULL, cancellable, &output, NULL, error))
+    return NULL;
+
+  lines = g_strsplit (output != NULL ? output : "", "\n", -1);
+  for (guint i = 0; lines[i] != NULL; i++)
+    {
+      g_autofree char *file = g_path_get_basename (g_strstrip (lines[i]));
+      char            *ext  = strstr (file, ".pkg.tar");
+      int              dashes = 0;
+
+      if (ext == NULL)
+        continue;
+      *ext = '\0';
+      /* name-pkgver-pkgrel-arch */
+      for (char *p = ext; p > file && dashes < 3; p--)
+        if (p[-1] == '-' && ++dashes == 3)
+          p[-1] = '\0';
+      if (dashes == 3 && g_strcmp0 (file, name) == 0 && g_file_test (lines[i], G_FILE_TEST_IS_REGULAR))
+        return g_strdup (lines[i]);
+    }
+  g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
+               _ ("The build made no package named %s"), name);
+  return NULL;
+}
+
+/* Every package the build in @dir made (a split base makes several) */
+static GPtrArray *
+built_packages (const char   *dir,
+                GCancellable *cancellable,
+                GError      **error)
+{
+  g_autofree char *output = NULL;
+  g_auto (GStrv) lines    = NULL;
+  const char *argv[]      = { "makepkg", "--packagelist", NULL };
+  g_autoptr (GSubprocessLauncher) launcher = NULL;
+  g_autoptr (GSubprocess) subprocess       = NULL;
+  GPtrArray *packages                      = NULL;
+
+  launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
+  g_subprocess_launcher_setenv (launcher, "PKGDEST", dir, TRUE);
+  g_subprocess_launcher_set_cwd (launcher, dir);
+  subprocess = g_subprocess_launcher_spawnv (launcher, argv, error);
+  if (subprocess == NULL ||
+      !g_subprocess_communicate_utf8 (subprocess, NULL, cancellable, &output, NULL, error))
+    return NULL;
+
+  packages = g_ptr_array_new_with_free_func (g_free);
+  lines    = g_strsplit (output != NULL ? output : "", "\n", -1);
+  for (guint i = 0; lines[i] != NULL; i++)
+    if (*g_strstrip (lines[i]) != '\0' && g_file_test (lines[i], G_FILE_TEST_IS_REGULAR))
+      g_ptr_array_add (packages, g_strdup (lines[i]));
+  if (packages->len == 0)
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, _ ("The build in %s made no package"), dir);
+      g_clear_pointer (&packages, g_ptr_array_unref);
+    }
+  return packages;
+}
+
+/* The PKGBUILD in @dir is still the one shown, whose SHA-256 is @sha256 */
+static gboolean
+same_pkgbuild (const char *dir,
+               const char *sha256,
+               const char *name,
+               GError    **error)
+{
+  g_autofree char *pkgbuild = g_build_filename (dir, "PKGBUILD", NULL);
+  g_autofree char *contents = NULL;
+  g_autofree char *now_sha  = NULL;
+  gsize            length   = 0;
+
+  if (!g_file_get_contents (pkgbuild, &contents, &length, error))
+    return FALSE;
+  now_sha = g_compute_checksum_for_data (G_CHECKSUM_SHA256, (const guchar *) contents, length);
+  if (g_strcmp0 (now_sha, sha256) != 0)
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                   _ ("The build script of %s changed after it was reviewed"), name);
+      return FALSE;
+    }
+  return TRUE;
+}
+
+static gboolean
+build_and_install (TransactionData               *data,
+                   BzPacmanEntry                 *entry,
+                   BzBackendTransactionOpPayload *op,
+                   GError                       **error)
+{
+  g_autofree char *dir      = NULL;
+  g_autofree char *sha256   = NULL;
+  g_autofree char *pkgbuild = NULL;
+  g_autofree char *contents = NULL;
+  g_autofree char *now_sha  = NULL;
+  g_autofree char *log      = NULL;
+  g_autofree char *package  = NULL;
+  g_auto (GStrv) repo_deps  = NULL;
+  g_auto (GStrv) replaces   = NULL;
+  g_auto (GStrv) aur_dirs   = NULL;
+  g_auto (GStrv) aur_shas   = NULL;
+  gsize            length   = 0;
+
+  if (!bz_aur_review_take (bz_entry_get_unique_id (BZ_ENTRY (entry)), &dir, &repo_deps, &replaces,
+                           &aur_dirs, &aur_shas, &sha256))
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED,
+                   _ ("%s comes from the AUR: its build files have to be reviewed before it is built"),
+                   bz_pacman_entry_get_name (entry));
+      return FALSE;
+    }
+
+  /* the build script must still be the one shown */
+  pkgbuild = g_build_filename (dir, "PKGBUILD", NULL);
+  if (!g_file_get_contents (pkgbuild, &contents, &length, error))
+    return FALSE;
+  now_sha = g_compute_checksum_for_data (G_CHECKSUM_SHA256, (const guchar *) contents, length);
+  if (g_strcmp0 (now_sha, sha256) != 0)
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED,
+                   _ ("The build script of %s changed after it was reviewed"),
+                   bz_pacman_entry_get_name (entry));
+      return FALSE;
+    }
+
+  if (repo_deps != NULL && repo_deps[0] != NULL)
+    {
+      g_autoptr (GPtrArray) argv = g_ptr_array_new ();
+
+      send_op (data, op, 0.0, _ ("Installing dependencies"));
+      g_ptr_array_add (argv, (gpointer) "pkexec");
+      g_ptr_array_add (argv, (gpointer) "pacman");
+      g_ptr_array_add (argv, (gpointer) "-S");
+      g_ptr_array_add (argv, (gpointer) "--needed");
+      g_ptr_array_add (argv, (gpointer) "--noconfirm");
+      g_ptr_array_add (argv, (gpointer) "--asdeps");
+      for (guint i = 0; repo_deps[i] != NULL; i++)
+        g_ptr_array_add (argv, repo_deps[i]);
+      g_ptr_array_add (argv, NULL);
+      if (!run_command ((const char *const *) argv->pdata, NULL, data->cancellable, error))
+        return FALSE;
+    }
+
+  /* the AUR packages it needs, deepest first, installed as dependencies */
+  for (guint i = 0; aur_dirs != NULL && aur_dirs[i] != NULL; i++)
+    {
+      g_autofree char *base     = g_path_get_basename (aur_dirs[i]);
+      g_autofree char *dep_log  = g_strdup_printf ("%s/../build-%s.log", aur_dirs[i], base);
+      g_autofree char *status   = g_strdup_printf (_ ("Building %s"), base);
+      g_autoptr (GPtrArray) pkgs = NULL;
+      g_autoptr (GPtrArray) argv = g_ptr_array_new ();
+
+      if (aur_shas == NULL || aur_shas[i] == NULL || !same_pkgbuild (aur_dirs[i], aur_shas[i], base, error))
+        return FALSE;
+      send_op (data, op, 0.0, status);
+      if (!run_makepkg (aur_dirs[i], dep_log, data->cancellable, error))
+        return FALSE;
+      pkgs = built_packages (aur_dirs[i], data->cancellable, error);
+      if (pkgs == NULL)
+        return FALSE;
+      g_ptr_array_add (argv, (gpointer) "pkexec");
+      g_ptr_array_add (argv, (gpointer) "pacman");
+      g_ptr_array_add (argv, (gpointer) "-U");
+      g_ptr_array_add (argv, (gpointer) "--noconfirm");
+      g_ptr_array_add (argv, (gpointer) "--asdeps");
+      for (guint j = 0; j < pkgs->len; j++)
+        g_ptr_array_add (argv, g_ptr_array_index (pkgs, j));
+      g_ptr_array_add (argv, NULL);
+      if (!run_command ((const char *const *) argv->pdata, NULL, data->cancellable, error))
+        return FALSE;
+    }
+
+  send_op (data, op, 0.0, _ ("Building"));
+  log = g_build_filename (dir, "..", "build.log", NULL);
+  if (!run_makepkg (dir, log, data->cancellable, error))
+    return FALSE;
+
+  package = built_package (dir, bz_pacman_entry_get_name (entry), data->cancellable, error);
+  if (package == NULL)
+    return FALSE;
+
+  send_op (data, op, 0.0, _ ("Installing"));
+  {
+    /* (the packages it replaces were shown in its review: pacman may
+     * remove them, which --noconfirm alone refuses; --ask 4 says yes to
+     * that question, ALPM_QUESTION_CONFLICT_PKG, and no other) */
+    gboolean    replacing    = replaces != NULL && replaces[0] != NULL;
+    const char *argv[]       = { "pkexec", "pacman", "-U", "--noconfirm", package, NULL };
+    const char *argv_replace[] = { "pkexec", "pacman", "-U", "--noconfirm", "--ask", "4", package, NULL };
+
+    return run_command (replacing ? argv_replace : argv, NULL, data->cancellable, error);
+  }
+}
+
+/* Builds and installs @entries, reviewed beforehand; done_kind says
+ * whether they were installs or updates */
+static void
+run_aur_builds (TransactionData           *data,
+                GPtrArray                 *entries,
+                BzBackendNotificationKind  done_kind,
+                GHashTable                *errored)
+{
+  for (guint i = 0; entries != NULL && i < entries->len; i++)
+    {
+      BzPacmanEntry *entry                          = g_ptr_array_index (entries, i);
+      g_autoptr (BzBackendTransactionOpPayload) op = bz_backend_transaction_op_payload_new ();
+      g_autoptr (GError) local_error               = NULL;
+
+      bz_backend_transaction_op_payload_set_entry (op, BZ_ENTRY (entry));
+      bz_backend_transaction_op_payload_set_name (op, bz_pacman_entry_get_name (entry));
+      send_op (data, op, 0.0, NULL);
+
+      if (!build_and_install (data, entry, op, &local_error))
+        {
+          g_object_set_data_full (G_OBJECT (op), "error", g_strdup (local_error->message), g_free);
+          g_hash_table_replace (errored, g_object_ref (entry), g_steal_pointer (&local_error));
+          send_op (data, op, 1.0, NULL);
+          continue;
+        }
+
+      send_op (data, op, 1.0, NULL);
+      {
+        g_autoptr (GHashTable) local            = read_local_packages (FALSE, NULL, NULL);
+        g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+        const char *version = local != NULL ? g_hash_table_lookup (local, bz_pacman_entry_get_name (entry)) : NULL;
+
+        bz_backend_notification_set_kind (notif, done_kind);
+        bz_backend_notification_set_unique_id (notif, bz_entry_get_unique_id (BZ_ENTRY (entry)));
+        if (version != NULL)
+          bz_backend_notification_set_version (notif, version);
+        send_notif_all (data->self, notif);
+      }
+    }
+}
+
+static DexFuture *
+transaction_fiber (TransactionData *data)
+{
+  g_autoptr (GHashTable) errored      = NULL;
+  g_autoptr (GPtrArray) installs      = NULL;
+  g_autoptr (GPtrArray) aur_installs  = NULL;
+  g_autoptr (GPtrArray) updates       = NULL;
+  g_autoptr (GPtrArray) aur_updates   = NULL;
+  g_autoptr (GPtrArray) removals      = NULL;
+  const char *install_args[]          = { "-S", "--noconfirm", "--needed", NULL };
+  const char *update_args[]           = { "-Syu", "--noconfirm", NULL };
+  const char *remove_args[]           = { "-Rs", "--noconfirm", NULL };
+
+  errored = g_hash_table_new_full (g_direct_hash, g_direct_equal,
+                                   g_object_unref, (GDestroyNotify) g_error_free);
+
+  aur_installs = g_ptr_array_new_with_free_func (g_object_unref);
+  installs = repository_entries (data->installs, aur_installs, errored);
+  aur_updates = g_ptr_array_new_with_free_func (g_object_unref);
+  updates  = repository_entries (data->updates, aur_updates, errored);
+  removals = g_ptr_array_new_with_free_func (g_object_unref);
+  for (guint i = 0; data->removals != NULL && i < data->removals->len; i++)
+    g_ptr_array_add (removals, g_object_ref (g_ptr_array_index (data->removals, i)));
+
+  run_operation (data, installs, install_args, BZ_BACKEND_NOTIFICATION_KIND_INSTALL_DONE, _ ("Installing"), errored);
+  run_aur_builds (data, aur_installs, BZ_BACKEND_NOTIFICATION_KIND_INSTALL_DONE, errored);
+  run_operation (data, updates, update_args, BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE, _ ("Updating"), errored);
+  /* (after the system's, so they build against its new libraries) */
+  run_aur_builds (data, aur_updates, BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE, errored);
+  run_operation (data, removals, remove_args, BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE, _ ("Removing"), errored);
+
+  return dex_future_new_take_boxed (G_TYPE_HASH_TABLE, g_steal_pointer (&errored));
+}
+
+/* ------------------------------------------------------------------ */
+/* searching the AUR */
+
+#define AUR_SEARCH_MAX 40
+
+BZ_DEFINE_DATA (
+    search,
+    Search,
+    {
+      BzPacmanInstance *self;
+      char            **terms;
+    },
+    BZ_RELEASE_DATA (self, g_object_unref);
+    BZ_RELEASE_DATA (terms, g_strfreev))
+
+typedef struct
+{
+  const char *line;
+  gsize       len;
+  int         rank;
+  double      popularity;
+} AurMatch;
+
+static gint
+aur_match_cmp (gconstpointer a,
+               gconstpointer b)
+{
+  const AurMatch *ma = a;
+  const AurMatch *mb = b;
+
+  if (ma->rank != mb->rank)
+    return ma->rank - mb->rank;
+  return ma->popularity < mb->popularity ? 1 : ma->popularity > mb->popularity ? -1 : 0;
+}
+
+/* How well a line's package name answers @terms: 0 it is the name searched,
+ * 1 it starts with it, 2 the name has every term, 3 only the description
+ * has them. The name first, so a little-known package someone types the
+ * name of is not pushed out by popular ones that merely mention it. */
+static int
+aur_match_rank (const char *line,
+                gsize       len,
+                char      **terms)
+{
+  const char      *tab  = memchr (line, '\t', len);
+  g_autofree char *name = g_ascii_strdown (line, tab != NULL ? (gsize) (tab - line) : len);
+  g_autofree char *all  = g_strjoinv (" ", terms);
+  gboolean         every = TRUE;
+
+  if (g_strcmp0 (name, all) == 0)
+    return 0;
+  if (terms[0] != NULL && g_str_has_prefix (name, terms[0]))
+    return 1;
+  for (guint i = 0; terms[i] != NULL; i++)
+    if (strstr (name, terms[i]) == NULL)
+      every = FALSE;
+  return every ? 2 : 3;
+}
+
+/* Whether the name or the description of a line of the list has every
+ * term, in any case */
+static gboolean
+line_matches (const char *line,
+              gsize       len,
+              char      **terms)
+{
+  g_autofree char *down = g_ascii_strdown (line, len);
+
+  for (guint i = 0; terms[i] != NULL; i++)
+    if (strstr (down, terms[i]) == NULL)
+      return FALSE;
+  return TRUE;
+}
+
+/* The AUR's packages a search finds which are no entry yet (of no app the
+ * catalogues know, nor installed), the most popular first: they become
+ * entries, sent as the refresh sends them, so the application adds their
+ * groups and the search finds them when it runs again. Resolves to how many
+ * were sent. */
+static DexFuture *
+search_aur_fiber (SearchData *data)
+{
+  gboolean          apps_only     = TRUE;
+  BzPacmanInstance *self          = data->self;
+  g_autofree char *filename       = aur_meta_filename ();
+  g_autofree char *apps_path      = app_ids_filename ();
+  g_autofree char *apps           = NULL;
+  g_autoptr (GHashTable) known    = NULL;
+  g_autoptr (GMappedFile) meta    = NULL;
+  g_autoptr (GArray) matches      = NULL;
+  g_autoptr (GPtrArray) entries   = NULL;
+  const char *contents            = NULL;
+  const char *end                 = NULL;
+
+  /* (nobody listening yet, at the store's start: what it sent would be
+   * lost, and never sent again; -1 says to ask again) */
+  {
+    guint n_channels = 0;
+
+    g_mutex_lock (&self->notif_mutex);
+    n_channels = self->notif_channels->len;
+    g_mutex_unlock (&self->notif_mutex);
+    if (n_channels == 0)
+      return dex_future_new_for_int (-1);
+  }
+
+  /* (fetched here too when there is none or it is old: the refresh that
+   * fetches it runs once a day) */
+  meta = aur_meta_load (NULL);
+  if (meta == NULL)
+    {
+      g_debug ("AUR search: no package list");
+      return dex_future_new_for_int (0);
+    }
+  apps_only = aur_apps_only ();
+
+  /* the AUR's packages already entries: those of the last refresh */
+  known = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  if (g_file_get_contents (apps_path, &apps, NULL, NULL))
+    {
+      g_auto (GStrv) lines = g_strsplit (apps, "\n", -1);
+
+      for (guint i = 0; lines[i] != NULL; i++)
+        if (g_str_has_prefix (lines[i], BZ_PACMAN_UNIQUE_ID_SCOPE "::" BZ_PACMAN_AUR_REPO "::"))
+          g_hash_table_add (known, g_strdup (lines[i] + strlen (BZ_PACMAN_UNIQUE_ID_SCOPE "::" BZ_PACMAN_AUR_REPO "::")));
+    }
+
+  matches  = g_array_new (FALSE, FALSE, sizeof (AurMatch));
+  contents = g_mapped_file_get_contents (meta);
+  end      = contents + g_mapped_file_get_length (meta);
+  for (const char *line = contents; line < end;)
+    {
+      const char *nl  = memchr (line, '\n', end - line);
+      gsize       len = nl != NULL ? (gsize) (nl - line) : (gsize) (end - line);
+
+      if (line_matches (line, len, data->terms))
+        {
+          const char *tab = line + len;
+          AurMatch    match;
+
+          /* (the popularity is the last field) */
+          while (tab > line && tab[-1] != '\t')
+            tab--;
+          match.line       = line;
+          match.len        = len;
+          match.rank       = aur_match_rank (line, len, data->terms);
+          match.popularity = g_ascii_strtod (tab, NULL);
+          g_array_append_val (matches, match);
+        }
+      line += len + 1;
+    }
+  g_array_sort (matches, aur_match_cmp);
+  g_debug ("AUR search: %u matches, %u known already", matches->len, g_hash_table_size (known));
+
+  entries = g_ptr_array_new_with_free_func (g_object_unref);
+  for (guint i = 0; i < matches->len && entries->len < AUR_SEARCH_MAX; i++)
+    {
+      AurMatch        *match     = &g_array_index (matches, AurMatch, i);
+      g_autofree char *copy      = g_strndup (match->line, match->len);
+      g_auto (GStrv) fields      = g_strsplit (copy, "\t", META_LAST);
+      g_autofree char *tokens    = NULL;
+      BzEntry         *entry     = NULL;
+      gboolean         new       = FALSE;
+
+      if (g_strv_length (fields) < META_LAST || g_hash_table_contains (known, fields[META_NAME]))
+        continue;
+      /* (only apps, unless the user wants everything) */
+      if (apps_only && g_strcmp0 (fields[META_GUI], "1") != 0)
+        continue;
+
+      g_mutex_lock (&self->search_mutex);
+      new = !g_hash_table_contains (self->searched, fields[META_NAME]);
+      if (new)
+        g_hash_table_add (self->searched, g_strdup (fields[META_NAME]));
+      g_mutex_unlock (&self->search_mutex);
+      if (!new)
+        continue;
+
+      entry = make_entry (BZ_PACMAN_AUR_REPO, fields[META_NAME], fields[META_BASE], fields[META_VERSION],
+                          NULL, fields[META_DESCRIPTION], fields[META_URL]);
+      if (entry == NULL)
+        continue;
+      bz_pacman_entry_set_gui (BZ_PACMAN_ENTRY (entry), g_strcmp0 (fields[META_GUI], "1") == 0);
+      tokens = g_strdup_printf ("%s %s", fields[META_NAME], fields[META_DESCRIPTION]);
+      g_object_set (entry, "search-tokens", tokens, NULL);
+      g_ptr_array_add (entries, entry);
+    }
+
+  if (entries->len > 0)
+    {
+      g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+      bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_TELL_INCOMING);
+      bz_backend_notification_set_n_incoming (notif, entries->len);
+      send_notif_all (self, notif);
+    }
+  for (guint i = 0; i < entries->len; i++)
+    {
+      g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+      bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_REPLACE_ENTRY);
+      bz_backend_notification_set_entry (notif, g_ptr_array_index (entries, i));
+      send_notif_all (self, notif);
+    }
+
+  g_debug ("AUR search: %u entries sent", entries->len);
+  return dex_future_new_for_int ((int) entries->len);
+}
+
+/* Makes the AUR's packages of no app the catalogues know which have every
+ * one of @terms in their name or description into entries (up to 40, the
+ * most popular first), and sends them. Resolves to how many it sent. */
+DexFuture *
+bz_pacman_instance_search_aur (BzPacmanInstance  *self,
+                               const char *const *terms)
+{
+  g_autoptr (SearchData) data = NULL;
+  g_autoptr (GStrvBuilder) down = g_strv_builder_new ();
+  guint length = 0;
+
+  dex_return_error_if_fail (BZ_IS_PACMAN_INSTANCE (self));
+
+  for (guint i = 0; terms != NULL && terms[i] != NULL; i++)
+    {
+      if (*terms[i] == '\0')
+        continue;
+      g_strv_builder_take (down, g_ascii_strdown (terms[i], -1));
+      length += strlen (terms[i]);
+    }
+  if (length < 2)
+    return dex_future_new_for_int (0);
+
+  data        = search_data_new ();
+  data->self  = g_object_ref (self);
+  data->terms = g_strv_builder_end (down);
+
+  return dex_scheduler_spawn (self->scheduler, bz_get_dex_stack_size (),
+                              (DexFiberFunc) search_aur_fiber,
+                              search_data_ref (data), search_data_unref);
+}
+
+/* ------------------------------------------------------------------ */
+/* the backend */
+
+static DexChannel *
+bz_pacman_instance_create_notification_channel (BzBackend *backend)
+{
+  BzPacmanInstance *self         = BZ_PACMAN_INSTANCE (backend);
+  g_autoptr (DexChannel) channel = dex_channel_new (0);
+
+  bz_pacman_instance_add_notification_channel (self, channel);
+  return g_steal_pointer (&channel);
+}
+
+static DexFuture *
+spawn_task (BzPacmanInstance *self,
+            GCancellable     *cancellable,
+            DexFiberFunc      func)
+{
+  g_autoptr (TaskData) data = task_data_new ();
+
+  data->self        = g_object_ref (self);
+  data->cancellable = bz_object_maybe_ref (cancellable);
+
+  return dex_scheduler_spawn (self->scheduler, bz_get_dex_stack_size (),
+                              func, task_data_ref (data), task_data_unref);
+}
+
+static DexFuture *
+bz_pacman_instance_retrieve_remote_entries (BzBackend    *backend,
+                                            GCancellable *cancellable)
+{
+  return spawn_task (BZ_PACMAN_INSTANCE (backend), cancellable, (DexFiberFunc) retrieve_entries_fiber);
+}
+
+static DexFuture *
+bz_pacman_instance_retrieve_install_ids (BzBackend    *backend,
+                                         GCancellable *cancellable)
+{
+  return spawn_task (BZ_PACMAN_INSTANCE (backend), cancellable, (DexFiberFunc) retrieve_install_ids_fiber);
+}
+
+static DexFuture *
+bz_pacman_instance_retrieve_update_ids (BzBackend    *backend,
+                                        GCancellable *cancellable)
+{
+  return spawn_task (BZ_PACMAN_INSTANCE (backend), cancellable, (DexFiberFunc) retrieve_update_ids_fiber);
+}
+
+static DexFuture *
+bz_pacman_instance_list_repositories (BzBackend    *backend,
+                                      GCancellable *cancellable)
+{
+  return spawn_task (BZ_PACMAN_INSTANCE (backend), cancellable, (DexFiberFunc) list_repositories_fiber);
+}
+
+static GPtrArray *
+entries_dup (BzEntry **entries,
+             guint     n_entries)
+{
+  GPtrArray *array = g_ptr_array_new_with_free_func (g_object_unref);
+
+  for (guint i = 0; i < n_entries; i++)
+    if (BZ_IS_PACMAN_ENTRY (entries[i]))
+      g_ptr_array_add (array, g_object_ref (entries[i]));
+  return array;
+}
+
+static DexFuture *
+bz_pacman_instance_schedule_transaction (BzBackend    *backend,
+                                         BzEntry     **installs,
+                                         guint         n_installs,
+                                         BzEntry     **updates,
+                                         guint         n_updates,
+                                         BzEntry     **removals,
+                                         guint         n_removals,
+                                         DexChannel   *channel,
+                                         GCancellable *cancellable)
+{
+  BzPacmanInstance *self           = BZ_PACMAN_INSTANCE (backend);
+  g_autoptr (TransactionData) data = transaction_data_new ();
+
+  data->self        = g_object_ref (self);
+  data->cancellable = bz_object_maybe_ref (cancellable);
+  data->installs    = entries_dup (installs, n_installs);
+  data->updates     = entries_dup (updates, n_updates);
+  data->removals    = entries_dup (removals, n_removals);
+  data->channel     = bz_dex_maybe_ref (channel);
+
+  return dex_scheduler_spawn (self->scheduler, bz_get_dex_stack_size (),
+                              (DexFiberFunc) transaction_fiber,
+                              transaction_data_ref (data), transaction_data_unref);
+}
+
+static void
+backend_iface_init (BzBackendInterface *iface)
+{
+  iface->create_notification_channel = bz_pacman_instance_create_notification_channel;
+  iface->retrieve_remote_entries     = bz_pacman_instance_retrieve_remote_entries;
+  iface->retrieve_install_ids        = bz_pacman_instance_retrieve_install_ids;
+  iface->retrieve_update_ids         = bz_pacman_instance_retrieve_update_ids;
+  iface->list_repositories           = bz_pacman_instance_list_repositories;
+  iface->schedule_transaction        = bz_pacman_instance_schedule_transaction;
+}
+
+static void
+bz_pacman_instance_dispose (GObject *object)
+{
+  BzPacmanInstance *self = BZ_PACMAN_INSTANCE (object);
+
+  dex_clear (&self->scheduler);
+  g_clear_pointer (&self->notif_channels, g_ptr_array_unref);
+  g_mutex_clear (&self->notif_mutex);
+  g_clear_pointer (&self->searched, g_hash_table_unref);
+  g_mutex_clear (&self->search_mutex);
+
+  G_OBJECT_CLASS (bz_pacman_instance_parent_class)->dispose (object);
+}
+
+static void
+bz_pacman_instance_class_init (BzPacmanInstanceClass *klass)
+{
+  G_OBJECT_CLASS (klass)->dispose = bz_pacman_instance_dispose;
+}
+
+static void
+bz_pacman_instance_init (BzPacmanInstance *self)
+{
+  self->scheduler      = dex_thread_pool_scheduler_new ();
+  self->notif_channels = g_ptr_array_new_with_free_func (dex_unref);
+  g_mutex_init (&self->notif_mutex);
+  self->searched = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  g_mutex_init (&self->search_mutex);
+}
+
+/* Whether this system's packages are pacman's */
+gboolean
+bz_pacman_instance_is_available (void)
+{
+  g_autofree char *pacman = g_find_program_in_path ("pacman");
+  g_autofree char *pkexec = g_find_program_in_path ("pkexec");
+
+  return pacman != NULL && pkexec != NULL;
+}
+
+BzPacmanInstance *
+bz_pacman_instance_new (void)
+{
+  return g_object_new (BZ_TYPE_PACMAN_INSTANCE, NULL);
+}
+
+/* Sends what it tells on @channel too: BzMultiBackend's */
+void
+bz_pacman_instance_add_notification_channel (BzPacmanInstance *self,
+                                             DexChannel       *channel)
+{
+  g_return_if_fail (BZ_IS_PACMAN_INSTANCE (self));
+
+  g_mutex_lock (&self->notif_mutex);
+  g_ptr_array_add (self->notif_channels, dex_ref (channel));
+  g_mutex_unlock (&self->notif_mutex);
+}
+
+/* End of bz-pacman-instance.c */
+
+/* The AUR's packages that are no app with a window, by name, from the
+ * list's own mark (META_GUI): read again when the list changes, looked at
+ * no more than once a minute. NULL when there is no list. */
+GHashTable *
+bz_pacman_aur_dup_non_apps (void)
+{
+  static GMutex      mutex;
+  static GHashTable *set      = NULL;
+  static gint64      checked  = 0;
+  static gint64      loaded   = 0;
+  GHashTable        *result   = NULL;
+  gint64             now      = g_get_monotonic_time ();
+
+  g_mutex_lock (&mutex);
+  if (set == NULL || now - checked > 60 * (gint64) G_USEC_PER_SEC)
+    {
+      g_autofree char *filename = aur_meta_filename ();
+      GStatBuf         st       = { 0 };
+
+      checked = now;
+      if (g_stat (filename, &st) == 0 && st.st_mtime != loaded)
+        {
+          g_autoptr (GMappedFile) meta = g_mapped_file_new (filename, FALSE, NULL);
+
+          if (meta != NULL)
+            {
+              const char *contents = g_mapped_file_get_contents (meta);
+              const char *end      = contents + g_mapped_file_get_length (meta);
+              GHashTable *fresh    = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+              g_autoptr (GHashTable) apps = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+
+              for (const char *line = contents; line < end;)
+                {
+                  const char *nl  = memchr (line, '\n', end - line);
+                  gsize       len = nl != NULL ? (gsize) (nl - line) : (gsize) (end - line);
+                  const char *tab = memchr (line, '\t', len);
+                  const char *gui = line;
+
+                  /* the mark is the field before the last */
+                  for (int f = 0; f < META_GUI && gui != NULL; f++)
+                    {
+                      gui = memchr (gui, '\t', line + len - gui);
+                      if (gui != NULL)
+                        gui++;
+                    }
+                  /* (by the ID the variants share: hidden when none is an app) */
+                  if (tab != NULL && gui != NULL)
+                    {
+                      g_autofree char *name = g_strndup (line, tab - line);
+
+                      g_hash_table_add (*gui == '1' ? apps : fresh, bz_pacman_strip_variant (name));
+                    }
+                  line += len + 1;
+                }
+              {
+                GHashTableIter iter;
+                gpointer       key = NULL;
+
+                g_hash_table_iter_init (&iter, apps);
+                while (g_hash_table_iter_next (&iter, &key, NULL))
+                  g_hash_table_remove (fresh, key);
+              }
+              g_clear_pointer (&set, g_hash_table_unref);
+              set    = fresh;
+              loaded = st.st_mtime;
+            }
+        }
+    }
+  if (set != NULL)
+    result = g_hash_table_ref (set);
+  g_mutex_unlock (&mutex);
+  return result;
+}

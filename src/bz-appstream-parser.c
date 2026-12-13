@@ -446,6 +446,18 @@ bz_appstream_parser_populate_entry (BzEntry     *entry,
                       resolution,
                       filename,
                       NULL);
+                  /* a Flatpak remote's AppStream folder, or a
+                   * distribution's catalogue icons (Flamingo Store) */
+                  if (!g_file_test (path, G_FILE_TEST_EXISTS))
+                    {
+                      g_free (path);
+                      path = g_build_filename (appstream_dir, "icons", resolution, filename, NULL);
+                    }
+                  if (!g_file_test (path, G_FILE_TEST_EXISTS))
+                    {
+                      g_free (path);
+                      path = g_build_filename (appstream_dir, resolution, filename, NULL);
+                    }
                   if (!g_file_test (path, G_FILE_TEST_EXISTS))
                     continue;
 

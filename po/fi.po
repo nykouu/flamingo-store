@@ -18,33 +18,33 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "X-Generator: Poedit 3.9\n"
 
-#: data/io.github.kolunmi.Bazaar.desktop.in:2
-#: data/io.github.kolunmi.Bazaar.metainfo.xml.in:7 src/bz-window.blp:54
+#: data/org.flamingo.Store.desktop.in:2
+#: data/org.flamingo.Store.metainfo.xml.in:7 src/bz-window.blp:54
 #: src/bz-window.blp:210 src/bz-window.c:392 src/bz-window.c:393
 msgid "Bazaar"
 msgstr "Bazaar"
 
-#: data/io.github.kolunmi.Bazaar.desktop.in:3
+#: data/org.flamingo.Store.desktop.in:3
 msgid "App Store"
 msgstr "Sovelluskauppa"
 
-#: data/io.github.kolunmi.Bazaar.desktop.in:4
+#: data/org.flamingo.Store.desktop.in:4
 msgid "Add, remove or update flatpak software on this computer"
 msgstr "Lisää, poista tai päivitä tämän tietokoneen Flatpak-ohjelmistoja"
 
-#: data/io.github.kolunmi.Bazaar.desktop.in:10
+#: data/org.flamingo.Store.desktop.in:10
 msgid "System;Package;Manager;Discover;Flatpak;Software;App;Store;"
 msgstr "System;Package;Manager;Discover;Flatpak;Software;App;Store;sovellus;äppi;appi;sovelluskauppa;ohjelma;ohjelmisto;"
 
-#: data/io.github.kolunmi.Bazaar.desktop.in:17
+#: data/org.flamingo.Store.desktop.in:17
 msgid "New Window"
 msgstr "Uusi ikkuna"
 
-#: data/io.github.kolunmi.Bazaar.metainfo.xml.in:8
+#: data/org.flamingo.Store.metainfo.xml.in:8
 msgid "Discover and install apps"
 msgstr "Löydä ja asenna sovelluksia"
 
-#: data/io.github.kolunmi.Bazaar.metainfo.xml.in:10
+#: data/org.flamingo.Store.metainfo.xml.in:10
 msgid ""
 "A fast and modern app store for Linux with a focus on discovering and "
 "installing Flatpak apps and add-ons, particularly from Flathub."
@@ -52,43 +52,43 @@ msgstr ""
 "Nopea ja moderni sovelluskauppa Linuxille. Löydä ja asenna Flatpak-"
 "sovelluksia sekä -lisäosia erityisesti Flathubista."
 
-#: data/io.github.kolunmi.Bazaar.metainfo.xml.in:15
+#: data/org.flamingo.Store.metainfo.xml.in:15
 msgid "Queue multiple installs and keep browsing"
 msgstr "Aseta useita asennuksia jonoon ja jatka selailua"
 
-#: data/io.github.kolunmi.Bazaar.metainfo.xml.in:16
+#: data/org.flamingo.Store.metainfo.xml.in:16
 msgid "Easily view app permissions"
 msgstr "Tutki vaivattomasti sovellusten käyttöoikeuksia"
 
-#: data/io.github.kolunmi.Bazaar.metainfo.xml.in:17
+#: data/org.flamingo.Store.metainfo.xml.in:17
 msgid "Sign in to Flathub to view and manage your favorites"
 msgstr "Kirjaudu Flathubiin nähdäksesi ja hallinnoidaksesi suosikkejasi"
 
-#: data/io.github.kolunmi.Bazaar.metainfo.xml.in:18
+#: data/org.flamingo.Store.metainfo.xml.in:18
 msgid "Search apps directly from GNOME Shell"
 msgstr "Etsi sovelluksia suoraan Gnomen yleisnäkymästä"
 
-#: data/io.github.kolunmi.Bazaar.metainfo.xml.in:32 src/bz-application.c:750
+#: data/org.flamingo.Store.metainfo.xml.in:32 src/bz-application.c:750
 msgid "The Bazaar Contributors"
 msgstr ""
 
-#: data/io.github.kolunmi.Bazaar.metainfo.xml.in:57
+#: data/org.flamingo.Store.metainfo.xml.in:57
 msgid "The home page displaying Flathub apps"
 msgstr ""
 
-#: data/io.github.kolunmi.Bazaar.metainfo.xml.in:61
+#: data/org.flamingo.Store.metainfo.xml.in:61
 msgid "App page for Exhibit"
 msgstr ""
 
-#: data/io.github.kolunmi.Bazaar.metainfo.xml.in:65
+#: data/org.flamingo.Store.metainfo.xml.in:65
 msgid "Library page"
 msgstr ""
 
-#: data/io.github.kolunmi.Bazaar.metainfo.xml.in:69
+#: data/org.flamingo.Store.metainfo.xml.in:69
 msgid "Search page"
 msgstr ""
 
-#: data/io.github.kolunmi.Bazaar.metainfo.xml.in:73
+#: data/org.flamingo.Store.metainfo.xml.in:73
 msgid "Category page"
 msgstr ""
 
@@ -759,7 +759,7 @@ msgid ""
 "\n"
 "You can then remove this Flatpak version with\n"
 "\n"
-"<tt>flatpak uninstall io.github.kolunmi.Bazaar</tt>"
+"<tt>flatpak uninstall org.flamingo.Store</tt>"
 msgstr ""
 
 #: src/bz-application.c:1037

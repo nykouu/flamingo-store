@@ -26,6 +26,7 @@
 #include "bz-release.h"
 #include "bz-releases-list.h"
 #include "template-callbacks.h"
+#include "bz-pacman-entry.h"
 #include "bz-updates-card.h"
 
 struct _BzUpdatesCard
@@ -41,6 +42,8 @@ struct _BzUpdatesCard
 
   GPtrArray *app_rows;
   GtkWidget *runtimes_row;
+  /* updates of packages that are no app, together (Flamingo Store) */
+  GtkWidget *others_row;
 
   gboolean has_closed;
 };
@@ -217,6 +220,83 @@ on_runtimes_changed (GtkFilterListModel *model,
 }
 
 static void
+update_others_cb (GtkButton     *button,
+                  BzUpdatesCard *self)
+{
+  GListModel *updates          = NULL;
+  g_autoptr (GListStore) store = NULL;
+  guint n_items                = 0;
+
+  if (self->state == NULL)
+    return;
+  updates = bz_state_info_get_available_updates (self->state);
+  if (updates == NULL)
+    return;
+
+  store   = g_list_store_new (BZ_TYPE_ENTRY);
+  n_items = g_list_model_get_n_items (updates);
+  for (guint i = 0; i < n_items; i++)
+    {
+      g_autoptr (BzEntry) entry = g_list_model_get_item (updates, i);
+
+      if (bz_pacman_entry_is_other_update (entry))
+        g_list_store_append (store, entry);
+    }
+  if (g_list_model_get_n_items (G_LIST_MODEL (store)) > 0)
+    g_signal_emit (self, signals[SIGNAL_UPDATE], 0, store);
+}
+
+/* "Other Updates": the packages that are no app (the kernel, libraries,
+ * commands), in one row like the runtimes, their names below; NULL when
+ * there are none */
+static GtkWidget *
+build_others_row (BzUpdatesCard *self,
+                  GListModel    *updates)
+{
+  AdwActionRow *row           = NULL;
+  GtkWidget    *update_button = NULL;
+  g_autoptr (GString) names   = g_string_new (NULL);
+  g_autofree char *title      = NULL;
+  guint n_items               = g_list_model_get_n_items (updates);
+  guint n_others              = 0;
+
+  for (guint i = 0; i < n_items; i++)
+    {
+      g_autoptr (BzEntry) entry = g_list_model_get_item (updates, i);
+
+      if (!bz_pacman_entry_is_other_update (entry))
+        continue;
+      if (n_others < 6)
+        {
+          if (names->len > 0)
+            g_string_append (names, ", ");
+          g_string_append (names, bz_pacman_entry_get_name (BZ_PACMAN_ENTRY (entry)));
+        }
+      n_others++;
+    }
+  if (n_others == 0)
+    return NULL;
+  if (n_others > 6)
+    /* Translators: after the first six names: "linux, mesa… and 12 more" */
+    g_string_append_printf (names, ngettext (" and %u more", " and %u more", n_others - 6), n_others - 6);
+
+  row   = ADW_ACTION_ROW (adw_action_row_new ());
+  title = g_strdup_printf (ngettext ("%u Other Update", "%u Other Updates", n_others), n_others);
+  adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
+  adw_preferences_row_set_use_markup (ADW_PREFERENCES_ROW (row), FALSE);
+  adw_action_row_set_subtitle (ADW_ACTION_ROW (row), names->str);
+  adw_action_row_set_subtitle_lines (row, 2);
+  adw_action_row_add_prefix (row, gtk_image_new_from_icon_name ("package-x-generic-symbolic"));
+
+  update_button = gtk_button_new_with_label (_ ("Update"));
+  gtk_widget_set_valign (update_button, GTK_ALIGN_CENTER);
+  g_signal_connect (update_button, "clicked", G_CALLBACK (update_others_cb), self);
+  adw_action_row_add_suffix (row, update_button);
+
+  return GTK_WIDGET (row);
+}
+
+static void
 repopulate_expander_row (BzUpdatesCard *self)
 {
   GListModel *updates = NULL;
@@ -231,6 +311,11 @@ repopulate_expander_row (BzUpdatesCard *self)
     {
       adw_expander_row_remove (self->expander_row, self->runtimes_row);
       self->runtimes_row = NULL;
+    }
+  if (self->others_row != NULL)
+    {
+      adw_expander_row_remove (self->expander_row, self->others_row);
+      self->others_row = NULL;
     }
 
   if (self->state == NULL)
@@ -263,6 +348,10 @@ repopulate_expander_row (BzUpdatesCard *self)
   self->runtimes_row = build_runtimes_row (self);
   adw_expander_row_add_row (self->expander_row, self->runtimes_row);
   on_runtimes_changed (self->runtimes_filter_model, 0, 0, 0, self);
+
+  self->others_row = build_others_row (self, updates);
+  if (self->others_row != NULL)
+    adw_expander_row_add_row (self->expander_row, self->others_row);
 
   if (!self->has_closed)
       adw_expander_row_set_expanded (self->expander_row, n_items <= 3);
@@ -360,7 +449,7 @@ bz_updates_card_class_init (BzUpdatesCardClass *klass)
       G_TYPE_FROM_CLASS (klass),
       g_cclosure_marshal_VOID__OBJECTv);
 
-  gtk_widget_class_set_template_from_resource (widget_class, "/io/github/kolunmi/Bazaar/bz-updates-card.ui");
+  gtk_widget_class_set_template_from_resource (widget_class, "/org/flamingo/Store/bz-updates-card.ui");
 
   bz_widget_class_bind_all_util_callbacks (widget_class);
   gtk_widget_class_bind_template_child (widget_class, BzUpdatesCard, expander_row);

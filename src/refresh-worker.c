@@ -24,6 +24,7 @@
 #include "bz-backend.h"
 #include "bz-entry-cache-manager.h"
 #include "bz-flatpak-instance.h"
+#include "bz-multi-backend.h"
 #include "env.h"
 #include "util.h"
 
@@ -72,6 +73,7 @@ run (MainData *data)
   g_autoptr (GError) local_error        = NULL;
   g_autoptr (BzEntryCacheManager) cache = NULL;
   g_autoptr (BzFlatpakInstance) flatpak = NULL;
+  g_autoptr (BzMultiBackend) backend    = NULL;
   g_autoptr (DexChannel) channel        = NULL;
   g_autoptr (GHashTable) installed_set  = NULL;
   g_autoptr (DexFuture) all_notifs      = NULL;
@@ -86,20 +88,22 @@ run (MainData *data)
   if (flatpak == NULL)
     goto err;
 
-  channel = bz_backend_create_notification_channel (BZ_BACKEND (flatpak));
+  /* Flatpak's and pacman's entries (Flamingo Store) */
+  backend = bz_multi_backend_new (flatpak);
+  channel = bz_backend_create_notification_channel (BZ_BACKEND (backend));
   if (channel == NULL)
     goto err;
 
   result = dex_await (
       bz_backend_retrieve_remote_entries (
-          BZ_BACKEND (flatpak), NULL),
+          BZ_BACKEND (backend), NULL),
       &local_error);
   if (!result)
     goto err;
 
   installed_set = dex_await_boxed (
       bz_backend_retrieve_install_ids (
-          BZ_BACKEND (flatpak), NULL),
+          BZ_BACKEND (backend), NULL),
       &local_error);
   if (installed_set == NULL)
     goto err;

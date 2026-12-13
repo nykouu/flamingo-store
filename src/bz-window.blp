@@ -51,7 +51,7 @@ template $BzWindow: Adw.ApplicationWindow {
 
             Adw.NavigationPage {
               tag: "main";
-              title: _("Bazaar");
+              title: _("Flamingo Store");
 
               child: Adw.ToolbarView toolbar_view {
                 top-bar-style: flat;
@@ -96,7 +96,8 @@ template $BzWindow: Adw.ApplicationWindow {
                         name: "browse";
                         title: _("Curated");
                         icon-name: "star-outline-rounded-symbolic";
-                        visible: bind template.state as <$BzStateInfo>.curated-provider as <$BzContentProvider>.has-inputs;
+                        /* (Flamingo Store has no curated page: Explore is the first) */
+                        visible: false;
 
                         child: $BzCuratedView browse {
                           state: bind template.state as <$BzStateInfo>;
@@ -161,7 +162,7 @@ template $BzWindow: Adw.ApplicationWindow {
 
                       Button {
                         has-tooltip: true;
-                        tooltip-text: "Open Bazaar Inspector";
+                        tooltip-text: "Open Flamingo Store Inspector";
                         icon-name: "bug-symbolic";
                         action-name: "app.bazaar-inspector";
                       }
@@ -207,7 +208,7 @@ template $BzWindow: Adw.ApplicationWindow {
                         visible: bind $invert_boolean(template.state as <$BzStateInfo>.busy) as <bool>;
                       }
                       Label {
-                        label: _("Bazaar");
+                        label: _("Flamingo Store");
                         visible: bind template.state as <$BzStateInfo>.busy as <bool>;
                         styles [
                           "title",
@@ -223,17 +224,6 @@ template $BzWindow: Adw.ApplicationWindow {
                       tooltip-text: _("Main Menu");
                       menu-model: primary_menu;
                     }
-                  }
-
-                  Adw.Banner {
-                    styles [
-                      "bz-donations-banner",
-                    ]
-
-                    revealed: bind $invert_boolean(template.state as <$BzStateInfo>.donation-prompt-dismissed as <bool>) as <bool>;
-                    title: _("You are running a new version of Bazaar!");
-                    button-label: _("See What's New");
-                    action-name: "app.donate";
                   }
 
                   Adw.Banner {
@@ -286,12 +276,6 @@ template $BzWindow: Adw.ApplicationWindow {
 menu primary_menu {
   section {
     item {
-      label: _("_Donate to Bazaar");
-      action: "app.donate";
-    }
-  }
-  section {
-    item {
       label: _("_Refresh");
       action: "app.sync-remotes";
     }
@@ -318,13 +302,13 @@ menu primary_menu {
     }
 
     item {
-      label: _("_About Bazaar");
+      label: _("_About Flamingo Store");
       action: "app.about";
     }
   }
   section {
     item {
-      label: _("_Quit Bazaar");
+      label: _("_Quit Flamingo Store");
       action: "app.quit";
     }
   }
@@ -333,7 +317,7 @@ menu primary_menu {
 menu debug_menu {
   section {
     item {
-      label: "Open Bazaar Inspector";
+      label: "Open Flamingo Store Inspector";
       action: "app.bazaar-inspector";
     }
   }

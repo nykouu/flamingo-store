@@ -92,6 +92,18 @@ template $BzPreferencesDialog: Adw.PreferencesDialog {
         use-underline: true;
       }
 
+      Adw.SwitchRow prefer_flatpak_switch {
+        title: _("_Prefer Flatpak");
+        subtitle: _("When an app is available from several sources, choose its Flatpak first");
+        use-underline: true;
+      }
+
+      Adw.SwitchRow aur_apps_only_switch {
+        title: _("_AUR Apps Only");
+        subtitle: _("Hide AUR packages without a graphical interface, such as command-line tools and libraries");
+        use-underline: true;
+      }
+
       Adw.SwitchRow hide_eol_switch {
         title: _("Hide _End-of-Life Apps");
         subtitle: _("Hide apps which are no longer supported by their developers");

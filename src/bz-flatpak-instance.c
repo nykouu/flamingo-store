@@ -112,6 +112,8 @@ BZ_DEFINE_DATA (
     BZ_RELEASE_DATA (cancellable, g_object_unref));
 static DexFuture *
 ensure_flathub_fiber (EnsureFlathubData *data);
+static DexFuture *
+ensure_flatpark_fiber (EnsureFlathubData *data);
 
 BZ_DEFINE_DATA (
     load_local_ref,
@@ -126,6 +128,61 @@ BZ_DEFINE_DATA (
     BZ_RELEASE_DATA (file, g_object_unref));
 static DexFuture *
 load_local_ref_fiber (LoadLocalRefData *data);
+
+#define FLATPARK_URL "https://dl.flatpark.org/flatpark.flatpakrepo"
+
+static DexFuture *
+ensure_flatpark_fiber (EnsureFlathubData *data)
+{
+  g_autoptr (BzFlatpakInstance) self = NULL;
+  GCancellable *cancellable          = data->cancellable;
+  g_autoptr (GError) local_error     = NULL;
+  g_autoptr (FlatpakRemote) existing = NULL;
+  g_autoptr (SoupMessage) message    = NULL;
+  g_autoptr (GOutputStream) output   = NULL;
+  g_autoptr (GBytes) bytes           = NULL;
+  g_autoptr (FlatpakRemote) imported = NULL;
+  FlatpakInstallation *installation  = NULL;
+
+  bz_weak_get_or_return_reject (self, data->self);
+
+  if (self->user != NULL)
+    existing = flatpak_installation_get_remote_by_name (self->user, "flatpark", cancellable, NULL);
+  if (existing == NULL && self->system != NULL)
+    existing = flatpak_installation_get_remote_by_name (self->system, "flatpark", cancellable, NULL);
+  if (existing != NULL)
+    return dex_future_new_true ();
+
+#ifdef SANDBOXED_LIBFLATPAK
+  installation = self->system;
+#else
+  installation = self->user != NULL ? self->user : self->system;
+#endif
+  if (installation == NULL)
+    return dex_future_new_false ();
+
+  message = soup_message_new (SOUP_METHOD_GET, FLATPARK_URL);
+  output  = g_memory_output_stream_new_resizable ();
+  if (!dex_await (bz_send_with_global_http_session_then_splice_into (message, output), &local_error))
+    return dex_future_new_reject (
+        BZ_FLATPAK_ERROR, BZ_FLATPAK_ERROR_IO_MISBEHAVIOR,
+        "Failed to retrieve flatpakrepo file from %s: %s", FLATPARK_URL, local_error->message);
+
+  bytes    = g_memory_output_stream_steal_as_bytes (G_MEMORY_OUTPUT_STREAM (output));
+  imported = flatpak_remote_new_from_file ("flatpark", bytes, &local_error);
+  if (imported == NULL)
+    return dex_future_new_reject (
+        BZ_FLATPAK_ERROR, BZ_FLATPAK_ERROR_IO_MISBEHAVIOR,
+        "Failed to read the flatpakrepo file %s: %s", FLATPARK_URL, local_error->message);
+  flatpak_remote_set_gpg_verify (imported, TRUE);
+
+  if (!flatpak_installation_add_remote (installation, imported, TRUE, cancellable, &local_error))
+    return dex_future_new_reject (
+        BZ_FLATPAK_ERROR, BZ_FLATPAK_ERROR_REMOTE_SYNCHRONIZATION_FAILURE,
+        "Failed to add FlatPark to the flatpak installation: %s", local_error->message);
+
+  return dex_future_new_true ();
+}
 
 DexFuture *
 bz_flatpak_repo_new_from_url (const char   *url,
@@ -700,6 +757,29 @@ bz_flatpak_instance_ensure_has_flathub (BzFlatpakInstance *self,
       self->scheduler,
       bz_get_dex_stack_size (),
       (DexFiberFunc) ensure_flathub_fiber,
+      ensure_flathub_data_ref (data), ensure_flathub_data_unref);
+}
+
+/* FlatPark (flatpark.org): Flatpaks of apps' own releases, the second
+ * remote Flamingo Store sets up. Added for this user, as its setup page
+ * recommends, unless either installation has it */
+DexFuture *
+bz_flatpak_instance_ensure_has_flatpark (BzFlatpakInstance *self,
+                                         GCancellable      *cancellable)
+{
+  g_autoptr (EnsureFlathubData) data = NULL;
+
+  dex_return_error_if_fail (BZ_IS_FLATPAK_INSTANCE (self));
+  dex_return_error_if_fail (cancellable == NULL || G_IS_CANCELLABLE (cancellable));
+
+  data              = ensure_flathub_data_new ();
+  data->self        = bz_track_weak (self);
+  data->cancellable = bz_object_maybe_ref (cancellable);
+
+  return dex_scheduler_spawn (
+      self->scheduler,
+      bz_get_dex_stack_size (),
+      (DexFiberFunc) ensure_flatpark_fiber,
       ensure_flathub_data_ref (data), ensure_flathub_data_unref);
 }
 
@@ -3395,4 +3475,16 @@ extract_first_component_for_silo (XbSilo  *silo,
   return parse_component_for_node (
       g_ptr_array_index (children, 0),
       error);
+}
+
+/* Sends what it tells on @channel too: BzMultiBackend's (Flamingo Store) */
+void
+bz_flatpak_instance_add_notification_channel (BzFlatpakInstance *self,
+                                              DexChannel        *channel)
+{
+  g_return_if_fail (BZ_IS_FLATPAK_INSTANCE (self));
+
+  g_mutex_lock (&self->notif_mutex);
+  g_ptr_array_add (self->notif_channels, dex_ref (channel));
+  g_mutex_unlock (&self->notif_mutex);
 }

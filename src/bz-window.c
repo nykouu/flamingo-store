@@ -46,6 +46,9 @@
 #include "bz-user-data-page.h"
 #include "util.h"
 #include "bz-window.h"
+#include "bz-multi-backend.h"
+#include "bz-pacman-entry.h"
+#include "bz-aur-review.h"
 
 struct _BzWindow
 {
@@ -207,15 +210,51 @@ list_length (gpointer    object,
   return g_strdup_printf ("%u", g_list_model_get_n_items (model));
 }
 
+static void schedule_updates (BzWindow *self, GPtrArray *entries);
+
+/* Updating a package of the AUR builds its new build files: each one is
+ * reviewed first, as an install is, and left out when the user does not
+ * build it (Flamingo Store) */
+BZ_DEFINE_DATA (
+    review_updates,
+    ReviewUpdates,
+    {
+      GWeakRef   *self;
+      GPtrArray  *entries;
+    },
+    BZ_RELEASE_DATA (self, bz_weak_release);
+    BZ_RELEASE_DATA (entries, g_ptr_array_unref))
+
+static DexFuture *
+review_updates_fiber (ReviewUpdatesData *data)
+{
+  g_autoptr (BzWindow) self  = g_weak_ref_get (data->self);
+  g_autoptr (GPtrArray) kept = g_ptr_array_new_with_free_func (g_object_unref);
+
+  if (self == NULL)
+    return dex_future_new_false ();
+  for (guint i = 0; i < data->entries->len; i++)
+    {
+      BzEntry *entry = g_ptr_array_index (data->entries, i);
+
+      if (BZ_IS_PACMAN_ENTRY (entry) && bz_pacman_entry_is_aur (BZ_PACMAN_ENTRY (entry)) &&
+          !dex_await_boolean (bz_aur_review_show (GTK_WIDGET (self), BZ_PACMAN_ENTRY (entry)), NULL))
+        continue;
+      g_ptr_array_add (kept, g_object_ref (entry));
+    }
+  if (kept->len > 0)
+    schedule_updates (self, kept);
+  return dex_future_new_true ();
+}
+
 static void
 update_cb (BzWindow   *self,
            GListModel *entries,
            GtkWidget  *widget)
 {
-  g_autoptr (BzTransaction) transaction  = NULL;
-  guint                n_updates         = 0;
-  g_autofree BzEntry **updates_buf       = NULL;
-  GListModel          *available_updates = NULL;
+  g_autoptr (GPtrArray) all = NULL;
+  gboolean aur              = FALSE;
+  guint    n_updates        = 0;
 
   g_return_if_fail (BZ_IS_WINDOW (self));
   g_return_if_fail (G_IS_LIST_MODEL (entries));
@@ -224,9 +263,42 @@ update_cb (BzWindow   *self,
   if (n_updates == 0)
     return;
 
+  all = g_ptr_array_new_with_free_func (g_object_unref);
+  for (guint i = 0; i < n_updates; i++)
+    {
+      BzEntry *entry = g_list_model_get_item (entries, i);
+
+      aur |= BZ_IS_PACMAN_ENTRY (entry) && bz_pacman_entry_is_aur (BZ_PACMAN_ENTRY (entry));
+      g_ptr_array_add (all, entry);
+    }
+
+  if (aur)
+    {
+      g_autoptr (ReviewUpdatesData) data = review_updates_data_new ();
+
+      data->self    = bz_track_weak (self);
+      data->entries = g_ptr_array_ref (all);
+      dex_future_disown (dex_scheduler_spawn (
+          dex_scheduler_get_default (), bz_get_dex_stack_size (),
+          (DexFiberFunc) review_updates_fiber,
+          review_updates_data_ref (data), review_updates_data_unref));
+      return;
+    }
+  schedule_updates (self, all);
+}
+
+static void
+schedule_updates (BzWindow  *self,
+                  GPtrArray *entries)
+{
+  g_autoptr (BzTransaction) transaction  = NULL;
+  guint                n_updates         = entries->len;
+  g_autofree BzEntry **updates_buf       = NULL;
+  GListModel          *available_updates = NULL;
+
   updates_buf = g_malloc_n (n_updates, sizeof (*updates_buf));
   for (guint i = 0; i < n_updates; i++)
-    updates_buf[i] = g_list_model_get_item (entries, i);
+    updates_buf[i] = g_object_ref (g_ptr_array_index (entries, i));
 
   transaction = bz_transaction_new_full (
       NULL, 0,
@@ -389,10 +461,10 @@ static char *
 format_title (gpointer    object,
               const char *title)
 {
-  if (title == NULL || *title == '\0' || g_strcmp0 (title, _ ("Bazaar")) == 0)
-    return g_strdup (_ ("Bazaar"));
+  if (title == NULL || *title == '\0' || g_strcmp0 (title, _ ("Flamingo Store")) == 0)
+    return g_strdup (_ ("Flamingo Store"));
   /* Translators: %s is the title of the current page */
-  return g_strdup_printf (_ ("Bazaar — %s"), title);
+  return g_strdup_printf (_ ("Flamingo Store — %s"), title);
 }
 
 static gboolean
@@ -677,7 +749,22 @@ launch_group_fiber (BzEntryGroup *group)
 
       entry = g_list_model_get_item (G_LIST_MODEL (store), i);
 
-      if (!BZ_IS_FLATPAK_ENTRY (entry) || !bz_entry_is_installed (entry))
+      if (!bz_entry_is_installed (entry))
+        continue;
+
+      /* a package of pacman's opens its desktop file (Flamingo Store) */
+      if (BZ_IS_PACMAN_ENTRY (entry))
+        {
+          result = bz_pacman_entry_launch (BZ_PACMAN_ENTRY (entry), &local_error);
+          if (!result)
+            {
+              g_clear_error (&local_error);
+              continue;
+            }
+          return dex_future_new_true ();
+        }
+
+      if (!BZ_IS_FLATPAK_ENTRY (entry))
         continue;
 
       ref = bz_flatpak_entry_get_addon_extension_of_ref (BZ_FLATPAK_ENTRY (entry));
@@ -700,7 +787,7 @@ launch_group_fiber (BzEntryGroup *group)
 
       result = bz_flatpak_entry_launch (
           BZ_FLATPAK_ENTRY (entry),
-          BZ_FLATPAK_INSTANCE (bz_state_info_get_backend (state)),
+          bz_multi_backend_get_flatpak (BZ_MULTI_BACKEND (bz_state_info_get_backend (state))),
           &local_error);
       if (!result && window != NULL)
         bz_show_error_for_widget (window, _ ("Failed to launch application"), local_error->message);
@@ -805,7 +892,7 @@ bz_window_class_init (BzWindowClass *klass)
   g_type_ensure (BZ_TYPE_LIBRARY_PAGE);
   g_type_ensure (BZ_TYPE_FLATHUB_PAGE);
 
-  gtk_widget_class_set_template_from_resource (widget_class, "/io/github/kolunmi/Bazaar/bz-window.ui");
+  gtk_widget_class_set_template_from_resource (widget_class, "/org/flamingo/Store/bz-window.ui");
   bz_widget_class_bind_all_util_callbacks (widget_class);
 
   gtk_widget_class_bind_template_child (widget_class, BzWindow, navigation_view);
@@ -959,7 +1046,7 @@ transact_fiber (TransactData *data)
         {
           GtkWidget *window = NULL;
           window = GTK_WIDGET (gtk_application_get_active_window (GTK_APPLICATION (g_application_get_default ())));
-          bz_show_error_for_widget (window, _ ("You can't remove Bazaar from Bazaar!"), _ ("You can't remove Bazaar from Bazaar!"));
+          bz_show_error_for_widget (window, _ ("You can't remove Flamingo Store from Flamingo Store!"), _ ("You can't remove Flamingo Store from Flamingo Store!"));
           return dex_future_new_false ();
         }
     }
@@ -1081,24 +1168,15 @@ transact_fiber (TransactData *data)
 BzWindow *
 bz_window_new (BzStateInfo *state)
 {
-  BzWindow     *window = NULL;
-  BzMainConfig *config = NULL;
+  BzWindow *window = NULL;
 
   g_return_val_if_fail (BZ_IS_STATE_INFO (state), NULL);
 
   window        = g_object_new (BZ_TYPE_WINDOW, NULL);
   window->state = g_object_ref (state);
 
-  config = bz_state_info_get_main_config (state);
-  if (config != NULL && bz_main_config_get_start_on_curated (config))
-    {
-      BzContentProvider *curated_provider = NULL;
-
-      curated_provider = bz_state_info_get_curated_provider (state);
-      if (curated_provider != NULL &&
-          g_list_model_get_n_items (G_LIST_MODEL (curated_provider)) > 0)
-        adw_view_stack_set_visible_child_name (window->main_view_stack, "browse");
-    }
+  /* (the curated page is hidden: Flamingo Store starts on Explore) */
+  adw_view_stack_set_visible_child_name (window->main_view_stack, "flathub");
 
   g_signal_connect_object (state,
                            "notify::busy",

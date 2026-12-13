@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=org.flamingo.Store.SearchProvider
+Exec=@bindir@/flamingo-store-daemon --no-window

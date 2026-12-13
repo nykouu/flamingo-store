@@ -30,6 +30,8 @@
 #include "safety-calculator.h"
 #include "bz-state-info.h"
 #include "bz-transaction-dialog.h"
+#include "bz-aur-review.h"
+#include "bz-pacman-entry.h"
 #include "bz-transaction-list-dialog.h"
 #include "util.h"
 
@@ -66,7 +68,7 @@ create_entry_radio_button (BzEntry    *entry,
   if (repositories != NULL)
     repo = bz_entry_get_repository (entry, repositories);
 
-  row   = bz_entry_selection_row_new (BZ_FLATPAK_ENTRY (entry), repo);
+  row   = bz_entry_selection_row_new (entry, repo);
   radio = bz_entry_selection_row_get_radio (row);
 
   if (out_radio != NULL)
@@ -302,6 +304,22 @@ BZ_DEFINE_DATA (
     BZ_RELEASE_DATA (entry, g_object_unref);
     BZ_RELEASE_DATA (group, g_object_unref))
 
+/* The sources of an app in the order of bz_source_rank(): the first is
+ * the one chosen (Flamingo Store) */
+static gint
+cmp_source_rank (gconstpointer a,
+                 gconstpointer b,
+                 gpointer      user_data)
+{
+  return bz_source_rank ((BzEntry *) a) - bz_source_rank ((BzEntry *) b);
+}
+
+static void
+sort_sources (GListStore *store)
+{
+  g_list_store_sort (store, cmp_source_rank, NULL);
+}
+
 static DexFuture *
 show_dialog_fiber (ShowDialogData *data)
 {
@@ -339,11 +357,40 @@ show_dialog_fiber (ShowDialogData *data)
           if (!bz_entry_is_reinstallable (entry) &&
               (!data->remove || !bz_entry_is_installed (entry)))
             g_list_store_remove (store, i - 1);
+          /* (removing: only what is installed, not every source the
+           * listing has, Flamingo Store) */
+          else if (data->remove && !bz_entry_is_installed (entry))
+            g_list_store_remove (store, i - 1);
+        }
+
+      /* the source chosen beside the Install button, when it is one of
+       * these: the dialog installs from it (Flamingo Store) */
+      if (!data->remove)
+        {
+          const char *chosen = g_object_get_data (G_OBJECT (data->group), "flamingo-store-source");
+          guint       found  = G_MAXUINT;
+
+          for (guint i = 0; chosen != NULL && i < g_list_model_get_n_items (G_LIST_MODEL (store)); i++)
+            {
+              g_autoptr (BzEntry) entry = g_list_model_get_item (G_LIST_MODEL (store), i);
+
+              if (g_strcmp0 (bz_entry_get_unique_id (entry), chosen) == 0)
+                found = i;
+            }
+          if (found != G_MAXUINT)
+            {
+              g_autoptr (BzEntry) entry = g_list_model_get_item (G_LIST_MODEL (store), found);
+
+              g_list_store_remove_all (store);
+              g_list_store_append (store, entry);
+            }
         }
 
       title = bz_entry_group_get_title (data->group);
       id    = bz_entry_group_get_id (data->group);
 
+      if (!data->remove)
+        sort_sources (store);
       n_total_entries = g_list_model_get_n_items (G_LIST_MODEL (store));
       if (n_total_entries > 0)
         check_entry = g_list_model_get_item (G_LIST_MODEL (store), 0);
@@ -354,6 +401,11 @@ show_dialog_fiber (ShowDialogData *data)
       id          = bz_entry_get_id (data->entry);
       check_entry = g_object_ref (data->entry);
     }
+
+  /* a package from the AUR alone: its review is the confirmation */
+  if (!data->remove && n_total_entries <= 1 && check_entry != NULL &&
+      BZ_IS_PACMAN_ENTRY (check_entry) && bz_pacman_entry_is_aur (BZ_PACMAN_ENTRY (check_entry)))
+    data->auto_confirm = TRUE;
 
   if (!data->remove && check_entry != NULL)
     risk_groups = get_entry_high_risk_groups (check_entry);
@@ -451,6 +503,20 @@ show_dialog_fiber (ShowDialogData *data)
   else
     bz_transaction_dialog_result_set_selected_entry (result, data->entry);
 
+  /* nothing is built from the AUR before its build files were read */
+  {
+    BzEntry *selected = bz_transaction_dialog_result_get_selected_entry (result);
+
+    if (!data->remove && selected != NULL && BZ_IS_PACMAN_ENTRY (selected) &&
+        bz_pacman_entry_is_aur (BZ_PACMAN_ENTRY (selected)))
+      {
+        gboolean build = dex_await_boolean (
+            bz_aur_review_show (data->parent, BZ_PACMAN_ENTRY (selected)), NULL);
+
+        bz_transaction_dialog_result_set_confirmed (result, build);
+      }
+  }
+
   return dex_future_new_for_object (result);
 }
 
@@ -528,6 +594,7 @@ bulk_install_dialog_fiber (BulkInstallDialogData *data)
       store = dex_await_object (bz_entry_group_dup_all_into_store (group), &local_error);
       if (store == NULL || g_list_model_get_n_items (G_LIST_MODEL (store)) == 0)
         continue;
+      sort_sources (store);
 
       entry = g_list_model_get_item (G_LIST_MODEL (store), 0);
       if (entry == NULL)

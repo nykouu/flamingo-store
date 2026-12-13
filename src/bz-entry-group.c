@@ -76,6 +76,9 @@ struct _BzEntryGroup
   int      removable_available;
   gboolean read_only;
   gboolean searchable;
+  /* an AUR package's project gave its metadata (Flamingo Store) */
+  gboolean has_metadata;
+  gboolean has_thumbnail;
   gboolean is_addon;
 
   guint64 user_data_size;
@@ -529,6 +532,19 @@ bz_entry_group_init (BzEntryGroup *self)
   g_mutex_init (&self->mutex);
 }
 
+/* (a thumbnail, or a screenshot to make one of) */
+static gboolean
+entry_has_thumbnail (BzEntry *entry)
+{
+  g_autoptr (GdkPaintable) thumbnail = NULL;
+  GListModel *shots                  = bz_entry_get_screenshot_paintables (entry);
+
+  if (shots != NULL && g_list_model_get_n_items (shots) > 0)
+    return TRUE;
+  g_object_get (entry, "thumbnail-paintable", &thumbnail, NULL);
+  return thumbnail != NULL;
+}
+
 BzEntryGroup *
 bz_entry_group_new (BzApplicationMapFactory *factory)
 {
@@ -604,6 +620,7 @@ bz_entry_group_new_for_single_entry (BzEntry *entry)
     group->dark_accent_color = g_strdup (dark_accent_color);
   group->is_flathub  = is_flathub;
   group->is_verified = is_verified;
+  group->has_thumbnail = entry_has_thumbnail (entry);
   if (eol != NULL)
     group->eol = g_strdup (eol);
   group->installed_size = installed_size;
@@ -672,6 +689,21 @@ bz_entry_group_get_title (BzEntryGroup *self)
 {
   g_return_val_if_fail (BZ_IS_ENTRY_GROUP (self), NULL);
   return self->title;
+}
+
+/* A better name found later: a project's own, for an AUR package (Flamingo
+ * Store) */
+void
+bz_entry_group_set_title (BzEntryGroup *self,
+                          const char   *title)
+{
+  g_return_if_fail (BZ_IS_ENTRY_GROUP (self));
+
+  if (title == NULL || g_strcmp0 (title, self->title) == 0)
+    return;
+  g_clear_pointer (&self->title, g_free);
+  self->title = g_strdup (title);
+  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_TITLE]);
 }
 
 const char *
@@ -982,6 +1014,9 @@ bz_entry_group_add (BzEntryGroup *self,
 
   locker = g_mutex_locker_new (&self->mutex);
 
+  if (!self->has_thumbnail && entry_has_thumbnail (entry))
+    self->has_thumbnail = TRUE;
+
   is_addon = bz_entry_is_of_kinds (entry, BZ_ENTRY_KIND_ADDON);
 
   if (is_addon)
@@ -1268,6 +1303,68 @@ bz_entry_group_connect_living (BzEntryGroup *self,
   g_signal_handlers_disconnect_by_func (entry, holding_changed, self);
   g_signal_connect_object (entry, "notify::installed", G_CALLBACK (installed_changed), self, G_CONNECT_SWAPPED);
   g_signal_connect_object (entry, "notify::holding", G_CALLBACK (holding_changed), self, G_CONNECT_SWAPPED);
+}
+
+/* Whether every entry of the group is a package of the AUR (Flamingo
+ * Store): the unique IDs say so without loading them */
+static gboolean
+is_aur_only_unlocked (BzEntryGroup *self)
+{
+  guint n = g_list_model_get_n_items (G_LIST_MODEL (self->unique_ids));
+
+  for (guint i = 0; i < n; i++)
+    if (!g_str_has_prefix (gtk_string_list_get_string (self->unique_ids, i), "PACMAN::aur::"))
+      return FALSE;
+  return n > 0;
+}
+
+gboolean
+bz_entry_group_is_aur_only (BzEntryGroup *self)
+{
+  g_autoptr (GMutexLocker) locker = NULL;
+
+  g_return_val_if_fail (BZ_IS_ENTRY_GROUP (self), FALSE);
+
+  locker = g_mutex_locker_new (&self->mutex);
+  return is_aur_only_unlocked (self);
+}
+
+/* The same, for who holds the group's lock already (the search engine) */
+gboolean
+bz_entry_group_is_aur_only_locked (BzEntryGroup *self)
+{
+  g_return_val_if_fail (BZ_IS_ENTRY_GROUP (self), FALSE);
+  return is_aur_only_unlocked (self);
+}
+
+gboolean
+bz_entry_group_get_has_metadata (BzEntryGroup *self)
+{
+  g_return_val_if_fail (BZ_IS_ENTRY_GROUP (self), FALSE);
+  return self->has_metadata;
+}
+
+void
+bz_entry_group_set_has_metadata (BzEntryGroup *self,
+                                 gboolean      has_metadata)
+{
+  g_return_if_fail (BZ_IS_ENTRY_GROUP (self));
+  self->has_metadata = has_metadata;
+}
+
+gboolean
+bz_entry_group_get_has_thumbnail (BzEntryGroup *self)
+{
+  g_return_val_if_fail (BZ_IS_ENTRY_GROUP (self), FALSE);
+  return self->has_thumbnail;
+}
+
+void
+bz_entry_group_set_has_thumbnail (BzEntryGroup *self,
+                                  gboolean      has_thumbnail)
+{
+  g_return_if_fail (BZ_IS_ENTRY_GROUP (self));
+  self->has_thumbnail = has_thumbnail;
 }
 
 DexFuture *
@@ -1683,6 +1780,8 @@ bz_entry_group_serialize (BzEntryGroup    *self,
                          g_variant_new_boolean (self->is_floss));
   g_variant_builder_add (builder, "{sv}", "is-flathub",
                          g_variant_new_boolean (self->is_flathub));
+  g_variant_builder_add (builder, "{sv}", "has-thumbnail",
+                         g_variant_new_boolean (self->has_thumbnail));
   g_variant_builder_add (builder, "{sv}", "is-verified",
                          g_variant_new_boolean (self->is_verified));
   g_variant_builder_add (builder, "{sv}", "is-addon",
@@ -1806,6 +1905,8 @@ bz_entry_group_deserialize (BzEntryGroup *self,
         self->is_floss = g_variant_get_boolean (value);
       else if (g_strcmp0 (key, "is-flathub") == 0)
         self->is_flathub = g_variant_get_boolean (value);
+      else if (g_strcmp0 (key, "has-thumbnail") == 0)
+        self->has_thumbnail = g_variant_get_boolean (value);
       else if (g_strcmp0 (key, "is-verified") == 0)
         self->is_verified = g_variant_get_boolean (value);
       else if (g_strcmp0 (key, "is-addon") == 0)

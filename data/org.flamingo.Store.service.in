@@ -1,0 +1,8 @@
+[Unit]
+Description=Flamingo Store Service
+PartOf=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.flamingo.Store
+ExecStart=@bindir@/flamingo-store-daemon --no-window

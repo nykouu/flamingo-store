@@ -29,7 +29,7 @@
 #include "util.h"
 
 #define AUTOSTART_DESKTOP_FILE_NAME     "bazaar.desktop"
-#define AUTOSTART_DESKTOP_RESOURCE_PATH "/io/github/kolunmi/Bazaar/bazaar.desktop"
+#define AUTOSTART_DESKTOP_RESOURCE_PATH "/org/flamingo/Store/bazaar.desktop"
 
 typedef struct
 {
@@ -59,7 +59,7 @@ static const BarTheme bar_themes[] = {
   {    "demigender-flag",    "demigender-flag-theme",      N_ ("Demigender Pride Colors") },
   {    "biromantic-flag",    "biromantic-flag-theme",      N_ ("Biromantic Pride Colors") },
   {    "disability-flag",    "disability-flag-theme",      N_ ("Disability Pride Colors") },
-  {        "femboy-flag",        "femboy-flag-theme",          N_ ("Femboy Pride Colors") },
+  {       "romania-flag",       "romania-flag-theme",         N_ ("Romanian Flag Colors") },
   {      "neutrois-flag",      "neutrois-flag-theme",        N_ ("Neutrois Pride Colors") },
 };
 
@@ -78,6 +78,8 @@ struct _BzPreferencesDialog
   AdwSwitchRow   *only_verified_switch;
   GtkFlowBox     *flag_buttons_box;
   AdwSwitchRow   *hide_eol_switch;
+  AdwSwitchRow   *aur_apps_only_switch;
+  AdwSwitchRow   *prefer_flatpak_switch;
 
   GtkToggleButton *flag_buttons[G_N_ELEMENTS (bar_themes)];
 };
@@ -203,6 +205,13 @@ bind_settings (BzPreferencesDialog *self)
                    self->only_verified_switch, "active",
                    G_SETTINGS_BIND_DEFAULT);
 
+  g_settings_bind (self->settings, "prefer-flatpak",
+                   self->prefer_flatpak_switch, "active",
+                   G_SETTINGS_BIND_DEFAULT);
+  g_settings_bind (self->settings, "aur-apps-only",
+                   self->aur_apps_only_switch, "active",
+                   G_SETTINGS_BIND_DEFAULT);
+
   g_settings_bind (self->settings, "hide-eol",
                    self->hide_eol_switch, "active",
                    G_SETTINGS_BIND_DEFAULT);
@@ -280,9 +289,9 @@ request_autostart_fiber (gpointer user_data)
   options = g_variant_new_parsed (
       "{'handle_token': <%s>, 'reason': <%s>, "
       "'autostart': <%b>, 'dbus-activatable': <false>, "
-      "'commandline': <['bazaar-daemon', '--no-window']>}",
+      "'commandline': <['flamingo-store-daemon', '--no-window']>}",
       token,
-      _ ("Bazaar needs to run in the background to check for app updates"),
+      _ ("Flamingo Store needs to run in the background to check for app updates"),
       enable);
 
   reply = dex_await_variant (
@@ -382,13 +391,15 @@ bz_preferences_dialog_class_init (BzPreferencesDialogClass *klass)
 
   g_object_class_install_properties (object_class, LAST_PROP, props);
 
-  gtk_widget_class_set_template_from_resource (widget_class, "/io/github/kolunmi/Bazaar/bz-preferences-dialog.ui");
+  gtk_widget_class_set_template_from_resource (widget_class, "/org/flamingo/Store/bz-preferences-dialog.ui");
 
   bz_widget_class_bind_all_util_callbacks (widget_class);
 
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, only_foss_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, only_flathub_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, only_verified_switch);
+  gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, aur_apps_only_switch);
+  gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, prefer_flatpak_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, flag_buttons_box);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, hide_eol_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, automatic_updates_check);

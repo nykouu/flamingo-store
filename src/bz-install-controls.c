@@ -25,6 +25,9 @@
 #include <bge.h>
 
 #include "bz-install-controls.h"
+#include "bz-pacman-entry.h"
+#include "bz-entry-selection-row.h"
+#include "bz-repository.h"
 #include "bz-state-info.h"
 #include "template-callbacks.h"
 #include "util.h"
@@ -46,10 +49,19 @@ struct _BzInstallControls
   char      *install_btn_class;
   char      *pride_class;
 
+  /* the sources the group can be installed from, and the one chosen
+   * (Flamingo Store) */
+  GListStore *sources;
+  DexFuture  *sources_future;
+  GtkWidget  *install_label;
+
   /* Template widgets */
   GtkWidget *open_button;
   GtkWidget *update_button;
   GtkWidget *animated_button;
+  GtkWidget *source_button;
+  GtkWidget *source_popover;
+  GtkWidget *source_list;
 };
 
 G_DEFINE_FINAL_TYPE (BzInstallControls, bz_install_controls, GTK_TYPE_BOX)
@@ -80,6 +92,9 @@ pride_flag_changed (BzInstallControls *self,
 
 static void
 ensure_draw_css (BzInstallControls *self);
+
+static void update_install_label (BzInstallControls *self);
+#define tracker_active_changed update_install_label
 
 static void
 update_tracker (BzInstallControls *self)
@@ -114,8 +129,22 @@ update_tracker (BzInstallControls *self)
         }
     }
 
+  if (self->tracker != found && self->tracker != NULL)
+    g_signal_handlers_disconnect_by_func (self->tracker, tracker_active_changed, self);
   if (g_set_object (&self->tracker, found))
-    g_object_notify_by_pspec (G_OBJECT (self), props[PROP_TRACKER]);
+    {
+      if (self->tracker != NULL)
+        {
+          g_signal_connect_swapped (self->tracker, "notify::active",
+                                    G_CALLBACK (update_install_label), self);
+          g_signal_connect_swapped (self->tracker, "notify::pending",
+                                    G_CALLBACK (update_install_label), self);
+          g_signal_connect_swapped (self->tracker, "notify::status",
+                                    G_CALLBACK (update_install_label), self);
+        }
+      g_object_notify_by_pspec (G_OBJECT (self), props[PROP_TRACKER]);
+    }
+  update_install_label (self);
 }
 
 static void
@@ -126,6 +155,227 @@ on_all_trackers_changed (GListModel        *model,
                          BzInstallControls *self)
 {
   update_tracker (self);
+}
+
+/* The key on an entry group of the unique ID of the source chosen for it,
+ * which the install dialog installs from (bz-transaction-dialog.c) */
+#define SOURCE_KEY "flamingo-store-source"
+
+static gboolean
+source_is_installable (BzEntry *entry)
+{
+  return bz_entry_is_reinstallable (entry) &&
+         !bz_entry_is_installed (entry) &&
+         !bz_entry_is_holding (entry);
+}
+
+/* The source chosen, or else the first the dialog would have chosen */
+static BzEntry *
+chosen_source (BzInstallControls *self)
+{
+  const char *chosen = NULL;
+  BzEntry    *first  = NULL;
+
+  if (self->group == NULL || self->sources == NULL)
+    return NULL;
+
+  chosen = g_object_get_data (G_OBJECT (self->group), SOURCE_KEY);
+  for (guint i = 0; i < g_list_model_get_n_items (G_LIST_MODEL (self->sources)); i++)
+    {
+      g_autoptr (BzEntry) entry = g_list_model_get_item (G_LIST_MODEL (self->sources), i);
+
+      if (chosen != NULL && g_strcmp0 (bz_entry_get_unique_id (entry), chosen) == 0)
+        return entry;
+      if (first == NULL)
+        first = entry;
+    }
+  return first;
+}
+
+static char *
+source_title (BzInstallControls *self,
+              BzEntry           *entry)
+{
+  GListModel *repositories      = NULL;
+  g_autoptr (BzRepository) repo = NULL;
+
+  repositories = self->state != NULL ? bz_state_info_get_repositories (self->state) : NULL;
+  if (repositories != NULL)
+    repo = bz_entry_get_repository (entry, repositories);
+  if (repo != NULL && bz_repository_get_title (repo) != NULL)
+    return g_strdup (bz_repository_get_title (repo));
+  return g_strdup (bz_entry_get_remote_repo_name (entry));
+}
+
+/* "Install", and under it where from */
+static void
+update_install_label (BzInstallControls *self)
+{
+  BzEntry         *entry = chosen_source (self);
+  g_autofree char *title = NULL;
+  g_autofree char *from  = NULL;
+  g_autofree char *via   = NULL;
+
+  /* the renderer makes its widgets when it first lays them out */
+  if (self->install_label == NULL)
+    self->install_label = bge_wdgt_renderer_lookup_object (
+        BGE_WDGT_RENDERER (self->animated_button), "lbl-install");
+  if (self->install_label == NULL)
+    return;
+
+  if (entry != NULL)
+    title = source_title (self, entry);
+  if (title != NULL)
+    {
+      /* Translators: under "Install", where it installs from: "Via Flathub" */
+      from = g_strdup_printf (_ ("Via %s"), title);
+      via  = g_markup_printf_escaped ("%s\n<span size=\"small\" weight=\"normal\">%s</span>",
+                                      C_ ("Install Controls", "Install"), from);
+      gtk_label_set_use_markup (GTK_LABEL (self->install_label), TRUE);
+      gtk_label_set_justify (GTK_LABEL (self->install_label), GTK_JUSTIFY_CENTER);
+      gtk_label_set_markup (GTK_LABEL (self->install_label), via);
+    }
+  else
+    gtk_label_set_text (GTK_LABEL (self->install_label), C_ ("Install Controls", "Install"));
+
+  {
+    /* (not while it is a Cancel button) */
+    gboolean busy    = FALSE;
+    gboolean several = FALSE;
+
+    /* (waiting in the queue is a Cancel button too) */
+    if (self->tracker != NULL)
+      {
+        BzTransactionEntryStatus status = bz_transaction_entry_tracker_get_status (self->tracker);
+
+        busy = (bz_transaction_entry_tracker_get_active (self->tracker) ||
+                bz_transaction_entry_tracker_get_pending (self->tracker) ||
+                status == BZ_TRANSACTION_ENTRY_STATUS_QUEUED) &&
+               status != BZ_TRANSACTION_ENTRY_STATUS_DONE;
+      }
+    several = !busy && self->sources != NULL &&
+              g_list_model_get_n_items (G_LIST_MODEL (self->sources)) > 1;
+
+    /* (the button's right side meets the arrow's only with an arrow) */
+    gtk_widget_set_visible (self->source_button, several);
+    if (several)
+      gtk_widget_add_css_class (gtk_widget_get_parent (self->source_button), "has-sources");
+    else
+      gtk_widget_remove_css_class (gtk_widget_get_parent (self->source_button), "has-sources");
+  }
+}
+
+static void
+source_toggled (GtkCheckButton    *radio,
+                BzInstallControls *self)
+{
+  BzEntry *entry = g_object_get_data (G_OBJECT (radio), "entry");
+
+  if (!gtk_check_button_get_active (radio) || entry == NULL || self->group == NULL)
+    return;
+
+  g_object_set_data_full (G_OBJECT (self->group), SOURCE_KEY,
+                          g_strdup (bz_entry_get_unique_id (entry)), g_free);
+  update_install_label (self);
+  gtk_popover_popdown (GTK_POPOVER (self->source_popover));
+}
+
+static void
+fill_source_list (BzInstallControls *self)
+{
+  BzEntry        *chosen = chosen_source (self);
+  GtkCheckButton *group  = NULL;
+
+  gtk_list_box_remove_all (GTK_LIST_BOX (self->source_list));
+  for (guint i = 0; self->sources != NULL && i < g_list_model_get_n_items (G_LIST_MODEL (self->sources)); i++)
+    {
+      g_autoptr (BzEntry) entry     = g_list_model_get_item (G_LIST_MODEL (self->sources), i);
+      g_autoptr (BzRepository) repo = NULL;
+      GListModel          *repos    = self->state != NULL ? bz_state_info_get_repositories (self->state) : NULL;
+      BzEntrySelectionRow *row      = NULL;
+      GtkCheckButton      *radio    = NULL;
+
+      if (repos != NULL)
+        repo = bz_entry_get_repository (entry, repos);
+      row   = bz_entry_selection_row_new (entry, repo);
+      radio = bz_entry_selection_row_get_radio (row);
+      if (group == NULL)
+        group = radio;
+      else
+        gtk_check_button_set_group (radio, group);
+      gtk_check_button_set_active (radio, entry == chosen);
+      g_object_set_data_full (G_OBJECT (radio), "entry", g_object_ref (entry), g_object_unref);
+      g_signal_connect (radio, "toggled", G_CALLBACK (source_toggled), self);
+      gtk_list_box_append (GTK_LIST_BOX (self->source_list), GTK_WIDGET (row));
+    }
+}
+
+static int
+cmp_sources (BzEntry *a,
+             BzEntry *b)
+{
+  return bz_source_rank (a) - bz_source_rank (b);
+}
+
+static DexFuture *
+sources_loaded (DexFuture *future,
+                GWeakRef  *wr)
+{
+  g_autoptr (BzInstallControls) self = NULL;
+  GListStore   *all                  = NULL;
+  const GValue *value                = NULL;
+
+  bz_weak_get_or_return_reject (self, wr);
+
+  value = dex_future_get_value (future, NULL);
+  if (value == NULL || !G_VALUE_HOLDS_OBJECT (value))
+    return NULL;
+  all = g_value_get_object (value);
+
+  g_clear_object (&self->sources);
+  self->sources = g_list_store_new (BZ_TYPE_ENTRY);
+  for (guint i = 0; i < g_list_model_get_n_items (G_LIST_MODEL (all)); i++)
+    {
+      g_autoptr (BzEntry) entry = g_list_model_get_item (G_LIST_MODEL (all), i);
+
+      if (source_is_installable (entry))
+        g_list_store_append (self->sources, entry);
+    }
+
+  /* the AUR's builds in the order most will want: a ready binary, the
+   * release built here, an AppImage, others, the development version */
+  {
+    guint n = g_list_model_get_n_items (G_LIST_MODEL (self->sources));
+
+    if (n > 1)
+      {
+        g_autoptr (GPtrArray) sorted = g_ptr_array_new_with_free_func (g_object_unref);
+
+        for (guint i = 0; i < n; i++)
+          g_ptr_array_add (sorted, g_list_model_get_item (G_LIST_MODEL (self->sources), i));
+        g_ptr_array_sort_values (sorted, (GCompareFunc) cmp_sources);
+        g_list_store_splice (self->sources, 0, n, sorted->pdata, sorted->len);
+      }
+  }
+
+  update_install_label (self);
+  fill_source_list (self);
+  return NULL;
+}
+
+static void
+load_sources (BzInstallControls *self)
+{
+  dex_clear (&self->sources_future);
+  g_clear_object (&self->sources);
+  update_install_label (self);
+  if (self->group == NULL)
+    return;
+
+  self->sources_future = dex_future_then (
+      bz_entry_group_dup_all_into_store (self->group),
+      (DexFutureCallback) sources_loaded,
+      bz_track_weak (self), bz_weak_release);
 }
 
 static void
@@ -142,8 +392,16 @@ install_cancel_cb (BzInstallControls *self,
     return;
 
   if (g_strcmp0 (state, "inactive") == 0)
-    gtk_widget_activate_action (GTK_WIDGET (self), "window.install-group", "(sb)",
-                                bz_entry_group_get_id (self->group), TRUE);
+    {
+      BzEntry *source = chosen_source (self);
+
+      /* (the source the button says: the dialog asks for no other) */
+      if (source != NULL)
+        g_object_set_data_full (G_OBJECT (self->group), SOURCE_KEY,
+                                g_strdup (bz_entry_get_unique_id (source)), g_free);
+      gtk_widget_activate_action (GTK_WIDGET (self), "window.install-group", "(sb)",
+                                  bz_entry_group_get_id (self->group), TRUE);
+    }
   else
     gtk_widget_activate_action (GTK_WIDGET (self), "window.cancel-group", "s",
                                 bz_entry_group_get_id (self->group));
@@ -389,9 +647,14 @@ bz_install_controls_dispose (GObject *object)
   g_clear_object (&self->group);
   g_clear_object (&self->state);
   g_clear_object (&self->settings);
+  if (self->tracker != NULL)
+    g_signal_handlers_disconnect_by_func (self->tracker, tracker_active_changed, self);
   g_clear_object (&self->tracker);
   g_clear_object (&self->install_button);
   g_clear_pointer (&self->install_btn_class, g_free);
+  dex_clear (&self->sources_future);
+  g_clear_object (&self->sources);
+  g_clear_object (&self->install_label);
   g_clear_pointer (&self->pride_class, g_free);
   g_clear_object (&self->all_trackers);
 
@@ -538,12 +801,15 @@ bz_install_controls_class_init (BzInstallControlsClass *klass)
   g_type_ensure (BZ_TYPE_ENTRY_GROUP);
   g_type_ensure (BZ_TYPE_STATE_INFO);
 
-  gtk_widget_class_set_template_from_resource (widget_class, "/io/github/kolunmi/Bazaar/bz-install-controls.ui");
+  gtk_widget_class_set_template_from_resource (widget_class, "/org/flamingo/Store/bz-install-controls.ui");
   bz_widget_class_bind_all_util_callbacks (widget_class);
 
   gtk_widget_class_bind_template_child (widget_class, BzInstallControls, open_button);
   gtk_widget_class_bind_template_child (widget_class, BzInstallControls, update_button);
   gtk_widget_class_bind_template_child (widget_class, BzInstallControls, animated_button);
+  gtk_widget_class_bind_template_child (widget_class, BzInstallControls, source_button);
+  gtk_widget_class_bind_template_child (widget_class, BzInstallControls, source_popover);
+  gtk_widget_class_bind_template_child (widget_class, BzInstallControls, source_list);
 
   gtk_widget_class_bind_template_callback (widget_class, install_cancel_cb);
   gtk_widget_class_bind_template_callback (widget_class, remove_cb);
@@ -563,6 +829,17 @@ bz_install_controls_init (BzInstallControls *self)
 
   gtk_widget_init_template (GTK_WIDGET (self));
 
+  /* the arrow's own button, so the stylesheet can round only its right side */
+  {
+    GtkWidget *inner = gtk_widget_get_first_child (self->source_button);
+
+    if (inner != NULL)
+      {
+        gtk_widget_add_css_class (inner, "install-split-arrow-button");
+        gtk_widget_add_css_class (inner, "suggested-action");
+      }
+  }
+
   self->install_button = bge_wdgt_renderer_lookup_object (
       BGE_WDGT_RENDERER (self->animated_button), "btn");
   gtk_widget_add_css_class (self->install_button, "pill");
@@ -572,6 +849,9 @@ bz_install_controls_init (BzInstallControls *self)
 
   gtk_widget_add_css_class (self->install_button, "suggested-action");
   self->install_btn_class = g_strdup ("suggested-action");
+
+  self->install_label = bge_wdgt_renderer_lookup_object (
+      BGE_WDGT_RENDERER (self->animated_button), "lbl-install");
 }
 
 GtkWidget *
@@ -654,6 +934,7 @@ bz_install_controls_set_entry_group (BzInstallControls *self,
         bz_track_weak (self), bz_weak_release);
 
   update_tracker (self);
+  load_sources (self);
 }
 
 BzStateInfo *

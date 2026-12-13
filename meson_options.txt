@@ -28,6 +28,11 @@ option('sandboxed_libflatpak',
        value: false,
        description: 'Whether to treat libflatpak as being sandboxed or not')
 
+option('flathub_login',
+       type: 'feature',
+       value: 'auto',
+       description: 'Signing in to Flathub (needs webkitgtk-6.0)')
+
 option('development',
         type: 'boolean',
         value: false,

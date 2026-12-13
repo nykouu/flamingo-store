@@ -64,8 +64,9 @@ test_strings (const char *query,
 
 typedef struct
 {
-  guint  idx;
-  double val;
+  guint    idx;
+  double   val;
+  gboolean pictured; /* it has a thumbnail: those that do come first (Flamingo Store) */
 } Score;
 
 static gint
@@ -694,6 +695,12 @@ query_sub_task_fiber (QuerySubTaskData *data)
           score += EVALUATE_STRING (search_tokens, -1) * 1.5;
 
 #undef EVALUATE_STRING
+
+          /* an AUR package its project told nothing about (no metainfo,
+           * no icon) comes after those it did (Flamingo Store) */
+          if (bz_entry_group_is_aur_only_locked (group) &&
+              !bz_entry_group_get_has_metadata (group))
+            score *= 0.6;
         }
 
       for (guint j = 0; j < active_biases->len; j++)
@@ -724,8 +731,9 @@ query_sub_task_fiber (QuerySubTaskData *data)
         {
           Score append = { 0 };
 
-          append.idx = work_offset + i;
-          append.val = score;
+          append.idx      = work_offset + i;
+          append.val      = score;
+          append.pictured = bz_entry_group_get_has_thumbnail (group);
           g_array_append_val (scores_out, append);
         }
     }
@@ -876,6 +884,9 @@ static gint
 cmp_scores (Score *a,
             Score *b)
 {
+  /* (an app without a thumbnail after every app with one, Flamingo Store) */
+  if (!!a->pictured != !!b->pictured)
+    return a->pictured ? -1 : 1;
   return (b->val - a->val < 0.0) ? -1 : 1;
 }
 

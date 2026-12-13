@@ -36,6 +36,7 @@
 #include "bz-search-result.h"
 #include "template-callbacks.h"
 #include "util.h"
+#include "bz-multi-backend.h"
 
 struct _BzSearchPage
 {
@@ -52,7 +53,10 @@ struct _BzSearchPage
   GListStore        *search_model;
   GtkSelectionModel *selection_model;
   guint              search_update_timeout;
+  guint              resort_timeout; /* once the AUR's projects answered (Flamingo Store) */
   DexFuture         *search_query;
+  DexFuture         *aur_search; /* the AUR's packages of no app (Flamingo Store) */
+  gboolean           aur_waiting; /* asked while the store was loading: once it is done */
 
   /* Template widgets */
   BzSearchBar           *search_bar;
@@ -96,12 +100,29 @@ blocklists_items_changed (BzSearchPage *self,
                           guint         added,
                           GListModel   *model);
 
+static void
+state_busy_changed (BzSearchPage *self,
+                    GParamSpec   *pspec,
+                    BzStateInfo  *info);
+
 static DexFuture *
 search_query_then (DexFuture *future,
                    GWeakRef  *wr);
 
 static void
 update_filter (BzSearchPage *self);
+
+static void
+state_busy_changed (BzSearchPage *self,
+                    GParamSpec   *pspec,
+                    BzStateInfo  *info)
+{
+  if (self->aur_waiting && !bz_state_info_get_busy (info))
+    {
+      self->aur_waiting = FALSE;
+      update_filter (self);
+    }
+}
 
 static void
 emit_idx (BzSearchPage *self,
@@ -122,7 +143,10 @@ bz_search_page_dispose (GObject *object)
   BzSearchPage *self = BZ_SEARCH_PAGE (object);
 
   if (self->state != NULL)
-    g_signal_handlers_disconnect_by_func (self->state, invalidating_state_prop_changed, self);
+    {
+      g_signal_handlers_disconnect_by_func (self->state, invalidating_state_prop_changed, self);
+      g_signal_handlers_disconnect_by_func (self->state, state_busy_changed, self);
+    }
   if (self->blocklists_provider != NULL)
     g_signal_handlers_disconnect_by_func (self->blocklists_provider, blocklists_items_changed, self);
   if (self->txt_blocklists_provider != NULL)
@@ -130,6 +154,8 @@ bz_search_page_dispose (GObject *object)
 
   g_clear_handle_id (&self->search_update_timeout, g_source_remove);
   dex_clear (&self->search_query);
+  dex_clear (&self->aur_search);
+  g_clear_handle_id (&self->resort_timeout, g_source_remove);
 
   g_clear_object (&self->state);
   g_clear_object (&self->selected);
@@ -462,7 +488,7 @@ bz_search_page_class_init (BzSearchPageClass *klass)
   g_type_ensure (BZ_TYPE_SEARCH_PILL_LIST);
   g_type_ensure (BZ_TYPE_SEARCH_FILTER_POPOVER);
 
-  gtk_widget_class_set_template_from_resource (widget_class, "/io/github/kolunmi/Bazaar/bz-search-page.ui");
+  gtk_widget_class_set_template_from_resource (widget_class, "/org/flamingo/Store/bz-search-page.ui");
   bz_widget_class_bind_all_util_callbacks (widget_class);
 
   gtk_widget_class_bind_template_child (widget_class, BzSearchPage, search_bar);
@@ -558,7 +584,10 @@ bz_search_page_set_state (BzSearchPage *self,
   g_return_if_fail (BZ_IS_SEARCH_PAGE (self));
 
   if (self->state != NULL)
-    g_signal_handlers_disconnect_by_func (self->state, invalidating_state_prop_changed, self);
+    {
+      g_signal_handlers_disconnect_by_func (self->state, invalidating_state_prop_changed, self);
+      g_signal_handlers_disconnect_by_func (self->state, state_busy_changed, self);
+    }
   g_clear_object (&self->state);
 
   if (self->blocklists_provider != NULL)
@@ -572,6 +601,7 @@ bz_search_page_set_state (BzSearchPage *self,
   if (state != NULL)
     {
       self->state = g_object_ref (state);
+      g_signal_connect_swapped (state, "notify::busy", G_CALLBACK (state_busy_changed), self);
       g_signal_connect_swapped (
           state,
           "notify::disable-blocklists",
@@ -800,6 +830,49 @@ search_query_then (DexFuture *future,
   return NULL;
 }
 
+/* The search found packages of the AUR which are no app yet: they are
+ * groups once the application took them in, and the search runs again to
+ * show them (Flamingo Store) */
+static void
+resort_cb (BzSearchPage *self)
+{
+  self->resort_timeout = 0;
+  update_filter (self);
+}
+
+static DexFuture *
+aur_search_then (DexFuture *future,
+                 GWeakRef  *wr)
+{
+  g_autoptr (BzSearchPage) self = NULL;
+  const GValue *value           = NULL;
+
+  bz_weak_get_or_return_reject (self, wr);
+
+  dex_clear (&self->aur_search);
+  value = dex_future_get_value (future, NULL);
+  /* (the store was not listening yet: again in a moment) */
+  if (value != NULL && G_VALUE_HOLDS_INT (value) && g_value_get_int (value) < 0)
+    {
+      g_clear_handle_id (&self->search_update_timeout, g_source_remove);
+      self->search_update_timeout = g_timeout_add_once (
+          1500, (GSourceOnceFunc) update_filter, self);
+      return NULL;
+    }
+  if (value != NULL && G_VALUE_HOLDS_INT (value) && g_value_get_int (value) > 0)
+    {
+      g_clear_handle_id (&self->search_update_timeout, g_source_remove);
+      self->search_update_timeout = g_timeout_add_once (
+          700, (GSourceOnceFunc) update_filter, self);
+
+      /* and again once their projects' names and icons came, those with
+       * metadata first */
+      g_clear_handle_id (&self->resort_timeout, g_source_remove);
+      self->resort_timeout = g_timeout_add_once (5000, (GSourceOnceFunc) resort_cb, self);
+    }
+  return NULL;
+}
+
 static void
 update_filter (BzSearchPage *self)
 {
@@ -871,6 +944,17 @@ update_filter (BzSearchPage *self)
       (DexFutureCallback) search_query_then,
       bz_track_weak (self), bz_weak_release);
   self->search_query = g_steal_pointer (&future);
+
+  dex_clear (&self->aur_search);
+  /* (while the store loads, the entries the AUR's search sends are lost,
+   * and are never sent again: it searches once it is done) */
+  self->aur_waiting = bz_state_info_get_busy (self->state);
+  if (!self->aur_waiting && BZ_IS_MULTI_BACKEND (bz_state_info_get_backend (self->state)))
+    self->aur_search = dex_future_then (
+        bz_multi_backend_search_aur (BZ_MULTI_BACKEND (bz_state_info_get_backend (self->state)),
+                                     (const char *const *) terms),
+        (DexFutureCallback) aur_search_then,
+        bz_track_weak (self), bz_weak_release);
 }
 
 static void

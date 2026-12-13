@@ -148,7 +148,7 @@ download_fiber (const char *src_uri,
 
   headers = soup_message_get_request_headers (message);
   soup_message_headers_append (headers, "Accept", "*/*");
-  soup_message_headers_append (headers, "User-Agent", "Bazaar");
+  soup_message_headers_append (headers, "User-Agent", "Flamingo-Store");
 
   success = dex_await (bz_send_with_global_http_session_then_splice_into (
                            message, G_OUTPUT_STREAM (dest_output)),

@@ -25,6 +25,8 @@
 #define KEYWORD_SEARCH_PAGE_SIZE     48
 #define ADWAITA_URL                  "https://arewelibadwaitayet.com"
 
+#include <flatpak.h>
+#include <string.h>
 #include <json-glib/json-glib.h>
 #include <libdex.h>
 
@@ -84,6 +86,95 @@ enum
   LAST_PROP
 };
 static GParamSpec *props[LAST_PROP] = { 0 };
+
+/* The Adwaita category, made here (Flamingo Store): arewelibadwaitayet.com,
+ * the list Bazaar asked, is gone (its domain is parked). The apps of
+ * Flathub's catalogue on GNOME's platform of the libadwaita years (46 and
+ * later) stand for it: an object whose keys are their IDs, as that list
+ * was. NULL when there is no catalogue. */
+#define ADWAITA_MIN_GNOME 46
+
+static DexFuture *
+adwaita_apps_fiber (gpointer unused)
+{
+  const char      *arch        = flatpak_get_default_arch ();
+  g_autofree char *user_path   = NULL;
+  g_autofree char *system_path = NULL;
+  g_autoptr (GBytes) xml       = NULL;
+  g_autoptr (JsonObject) apps  = NULL;
+  g_autoptr (JsonNode) node    = NULL;
+  const char      *text        = NULL;
+  const char      *end         = NULL;
+
+  user_path   = g_build_filename (g_get_user_data_dir (), "flatpak", "appstream", "flathub", arch,
+                                  "active", "appstream.xml.gz", NULL);
+  system_path = g_strdup_printf ("/var/lib/flatpak/appstream/flathub/%s/active/appstream.xml.gz", arch);
+
+  /* the catalogue, unpacked */
+  for (const char *const *path = (const char *const[]) { user_path, system_path, NULL };
+       *path != NULL && xml == NULL; path++)
+    {
+      g_autoptr (GFile) file                = g_file_new_for_path (*path);
+      g_autoptr (GInputStream) raw          = NULL;
+      g_autoptr (GZlibDecompressor) gz      = NULL;
+      g_autoptr (GInputStream) stream       = NULL;
+      g_autoptr (GOutputStream) out         = NULL;
+
+      raw = G_INPUT_STREAM (g_file_read (file, NULL, NULL));
+      if (raw == NULL)
+        continue;
+      gz     = g_zlib_decompressor_new (G_ZLIB_COMPRESSOR_FORMAT_GZIP);
+      stream = g_converter_input_stream_new (raw, G_CONVERTER (gz));
+      out    = g_memory_output_stream_new_resizable ();
+      if (g_output_stream_splice (out, stream,
+                                  G_OUTPUT_STREAM_SPLICE_CLOSE_SOURCE | G_OUTPUT_STREAM_SPLICE_CLOSE_TARGET,
+                                  NULL, NULL) < 0)
+        continue;
+      xml = g_memory_output_stream_steal_as_bytes (G_MEMORY_OUTPUT_STREAM (out));
+    }
+  if (xml == NULL)
+    return dex_future_new_reject (G_IO_ERROR, G_IO_ERROR_NOT_FOUND, "No Flathub catalogue");
+
+  /* each desktop app's ID and its bundle's runtime:
+   * <bundle type="flatpak" runtime="org.gnome.Platform/x86_64/49" …> */
+  apps = json_object_new ();
+  text = g_bytes_get_data (xml, NULL);
+  end  = text + g_bytes_get_size (xml);
+  for (const char *c = g_strstr_len (text, end - text, "<component"); c != NULL && c < end;)
+    {
+      const char *next    = g_strstr_len (c + 10, end - c - 10, "<component");
+      const char *stop    = next != NULL ? next : end;
+      const char *tag_end = memchr (c, '>', stop - c);
+      const char *id      = NULL;
+      const char *runtime = NULL;
+
+      if (tag_end != NULL && g_strstr_len (c, tag_end - c, "desktop-application") != NULL)
+        {
+          id      = g_strstr_len (c, stop - c, "<id>");
+          runtime = g_strstr_len (c, stop - c, "runtime=\"org.gnome.Platform/");
+        }
+      if (id != NULL && runtime != NULL)
+        {
+          const char *id_end  = g_strstr_len (id, stop - id, "</id>");
+          const char *version = memchr (runtime + strlen ("runtime=\"org.gnome.Platform/"), '/',
+                                        stop - runtime - strlen ("runtime=\"org.gnome.Platform/"));
+
+          if (id_end != NULL && version != NULL &&
+              g_ascii_strtoll (version + 1, NULL, 10) >= ADWAITA_MIN_GNOME)
+            {
+              g_autofree char *app_id = g_strndup (id + 4, id_end - id - 4);
+
+              json_object_set_boolean_member (apps, g_strstrip (app_id), TRUE);
+            }
+        }
+      c = next;
+    }
+
+  g_debug ("%u apps for the Adwaita category", json_object_get_size (apps));
+  node = json_node_new (JSON_NODE_OBJECT);
+  json_node_set_object (node, apps);
+  return dex_future_new_take_boxed (JSON_TYPE_NODE, g_steal_pointer (&node));
+}
 
 static DexFuture *
 initialize_fiber (GWeakRef *wr);
@@ -693,7 +784,7 @@ bz_flathub_state_set_map_factory (BzFlathubState          *self,
   g_object_notify_by_pspec (G_OBJECT (self), props[PROP_MAP_FACTORY]);
 }
 
-static gboolean
+G_GNUC_UNUSED static gboolean
 is_kde_plasma (void)
 {
   const char *desktop = g_getenv ("XDG_CURRENT_DESKTOP");
@@ -843,7 +934,9 @@ initialize_fiber (GWeakRef *wr)
   g_autoptr (BzFlathubState) self    = NULL;
   g_autoptr (GError) local_error     = NULL;
   gboolean result                    = FALSE;
-  gboolean is_kde                    = is_kde_plasma ();
+  /* (Flamingo Store: the Adwaita category on every desktop, KDE Plasma
+   * included, where Bazaar shows a KDE Apps one) */
+  gboolean is_kde                    = FALSE;
   g_autoptr (GHashTable) quality_set = NULL;
 
   g_autoptr (DexFuture) aotd_f       = NULL;
@@ -886,12 +979,13 @@ initialize_fiber (GWeakRef *wr)
     ADD_REQUEST (toolkit_f, "/collection/developer/kde?locale=en");
   else
     {
-      adwaita_f = bz_https_query_json (ADWAITA_URL "/api/apps");
+      adwaita_f = dex_scheduler_spawn (dex_thread_pool_scheduler_get_default (), bz_get_dex_stack_size (),
+                                       (DexFiberFunc) adwaita_apps_fiber, NULL, NULL);
       if (!dex_await (dex_ref (adwaita_f), &local_error))
         {
-          g_warning ("Failed to complete request to arewelibadwaitayet: %s", local_error->message);
+          g_warning ("Could not make the Adwaita category: %s", local_error->message);
           g_clear_error (&local_error);
-          adwaita_f = NULL;
+          dex_clear (&adwaita_f);
         }
     }
 

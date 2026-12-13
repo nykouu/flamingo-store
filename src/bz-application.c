@@ -39,7 +39,6 @@
 #include "bz-backend-notification.h"
 #include "bz-bundle-install-dialog.h"
 #include "bz-content-provider.h"
-#include "bz-donations-dialog.h"
 #include "bz-download-worker.h"
 #include "bz-entry-cache-manager.h"
 #include "bz-entry-group.h"
@@ -51,7 +50,13 @@
 #include "bz-hash-table-object.h"
 #include "bz-inspector.h"
 #include "bz-internal-config.h"
+#if HAVE_FLATHUB_LOGIN
 #include "bz-login-page.h"
+#endif
+#include "bz-multi-backend.h"
+#include "bz-pacman-entry.h"
+#include "bz-pacman-instance.h"
+#include "bz-upstream-metainfo.h"
 #include "bz-malcontent-service.h"
 #include "bz-metainfo-preview.h"
 #include "bz-newline-parser.h"
@@ -86,6 +91,7 @@ struct _BzApplication
   BzFlathubState          *flathub;
   BzFlathubState          *tmp_flathub;
   BzFlatpakInstance       *flatpak;
+  BzMultiBackend          *backend; /* Flatpak's and pacman's (Flamingo Store) */
   BzInternalConfig        *internal_config;
   BzMainConfig            *config;
   BzMalcontentService     *malcontent;
@@ -103,6 +109,9 @@ struct _BzApplication
   GHashTable              *eol_runtimes;
   GHashTable              *ids_to_groups;
   GHashTable              *ignore_eol_set;
+  /* AUR packages that are no app with a window are hidden while
+   * "aur-apps-only" is on (Flamingo Store) */
+  gboolean                 aur_apps_only;
   GHashTable              *installed_set;
   GHashTable              *sys_name_to_addons;
   GHashTable              *sys_ref_to_addon_group_ids;
@@ -110,6 +119,10 @@ struct _BzApplication
   GHashTable              *usr_ref_to_addon_group_ids;
   GListStore              *groups;
   GListStore              *installed_apps;
+  /* the installed apps shown: no AUR package without a window while
+   * "aur-apps-only" is on (Flamingo Store) */
+  GtkCustomFilter         *installed_filter;
+  GtkFilterListModel      *installed_visible;
   GListStore              *search_biases_backing;
   GNetworkMonitor         *network;
   GPtrArray               *blocklist_regexes;
@@ -223,6 +236,10 @@ cache_write_back_finally (DexFuture *future,
 static DexFuture *
 sync_finally (DexFuture *future,
               BzWeakRef *wr);
+
+static void
+fill_upstream_for_group (BzApplication *self,
+                         BzEntryGroup  *group);
 
 static DexFuture *
 watch_backend_notifs_then_loop_cb (DexFuture *future,
@@ -350,6 +367,10 @@ static gboolean
 validate_group_for_ui (BzApplication *self,
                        BzEntryGroup  *group);
 
+static gboolean
+installed_group_visible (BzEntryGroup  *group,
+                         BzApplication *self);
+
 static DexFuture *
 make_sync_future (BzApplication *self);
 
@@ -383,10 +404,13 @@ bz_application_dispose (GObject *object)
   g_clear_object (&self->curated_provider);
   g_clear_object (&self->entry_factory);
   g_clear_object (&self->flathub);
+  g_clear_object (&self->backend);
   g_clear_object (&self->flatpak);
   g_clear_object (&self->group_filter);
   g_clear_object (&self->group_filter_model);
   g_clear_object (&self->groups);
+  g_clear_object (&self->installed_visible);
+  g_clear_object (&self->installed_filter);
   g_clear_object (&self->installed_apps);
   g_clear_object (&self->malcontent);
   g_clear_object (&self->internal_config);
@@ -481,9 +505,9 @@ bz_application_command_line (GApplication            *app,
           g_autofree char *help_text = NULL;
 
           if (self->running)
-            g_application_command_line_printerr (cmdline, "The Bazaar service is running.\n\n");
+            g_application_command_line_printerr (cmdline, "The Flamingo Store service is running.\n\n");
           else
-            g_application_command_line_printerr (cmdline, "The Bazaar service is not running.\n\n");
+            g_application_command_line_printerr (cmdline, "The Flamingo Store service is not running.\n\n");
 
           help_text = g_option_context_get_help (context, TRUE, NULL);
           g_application_command_line_printerr (cmdline, "%s\n", help_text);
@@ -491,7 +515,7 @@ bz_application_command_line (GApplication            *app,
         }
 
       if (no_window)
-        g_application_command_line_printerr (cmdline, "--no-window only works with bazaar-daemon\n");
+        g_application_command_line_printerr (cmdline, "--no-window only works with flamingo-store-daemon\n");
     }
 
   if (!self->running)
@@ -509,7 +533,7 @@ bz_application_command_line (GApplication            *app,
       init_service_struct (self, blocklists, txt_blocklists, content_configs);
 
 #ifdef HARDCODED_BLOCKLIST
-      g_debug ("Bazaar was configured with a hardcoded txt blocklist at %s, adding that now...",
+      g_debug ("Flamingo Store was configured with a hardcoded txt blocklist at %s, adding that now...",
                HARDCODED_BLOCKLIST);
       gtk_string_list_append (txt_blocklists, HARDCODED_BLOCKLIST);
 #endif
@@ -521,7 +545,7 @@ bz_application_command_line (GApplication            *app,
             (const char *const *) blocklists_strv);
 
 #ifdef HARDCODED_CONTENT_CONFIG
-      g_debug ("Bazaar was configured with a hardcoded curated content config at %s, adding that now...",
+      g_debug ("Flamingo Store was configured with a hardcoded curated content config at %s, adding that now...",
                HARDCODED_CONTENT_CONFIG);
       gtk_string_list_append (content_configs, HARDCODED_CONTENT_CONFIG);
 #endif
@@ -622,24 +646,6 @@ bz_application_bazaar_inspector_action (GSimpleAction *action,
 }
 
 static void
-bz_application_donate_action (GSimpleAction *action,
-                              GVariant      *parameter,
-                              gpointer       user_data)
-{
-  BzApplication *self   = user_data;
-  GtkWindow     *window = NULL;
-  AdwDialog     *dialog = NULL;
-
-  g_assert (BZ_IS_APPLICATION (self));
-
-  window = get_or_create_window (self);
-  dialog = bz_donations_dialog_new ();
-  adw_dialog_present (dialog, GTK_WIDGET (window));
-
-  bz_state_info_set_donation_prompt_dismissed (self->state, TRUE);
-}
-
-static void
 bz_application_search_action (GSimpleAction *action,
                               GVariant      *parameter,
                               gpointer       user_data)
@@ -727,8 +733,15 @@ bz_application_about_action (GSimpleAction *action,
   AdwDialog     *dialog = NULL;
 
   const char *developers[] = {
+    "nykouu <nykouu@pm.me>",
+    NULL
+  };
+
+  /* Flamingo Store is built on Bazaar, whose authors are credited here */
+  const char *bazaar_developers[] = {
     "Adam Masciola <kolunmi@posteo.net>",
     "Alexander Vanhee",
+    "The Bazaar Contributors https://github.com/bazaar-org/bazaar",
     NULL
   };
 
@@ -745,18 +758,21 @@ bz_application_about_action (GSimpleAction *action,
 
   g_object_set (
       dialog,
-      "application-name", "Bazaar",
-      "application-icon", "io.github.kolunmi.Bazaar",
-      "developer-name", _ ("The Bazaar Contributors"),
+      "application-name", _ ("Flamingo Store"),
+      "application-icon", "org.flamingo.Store",
+      "developer-name", "nykouu",
       "developers", developers,
       // Translators: Put one translator per line, in the form NAME <EMAIL>, YEAR1, YEAR2
       "translator-credits", _ ("translator-credits"),
       "version", PACKAGE_VCS_VERSION,
-      "copyright", "© 2025-2026 The Bazaar Contributors",
+      "copyright", "© 2025-2026 The Bazaar Contributors\n© 2026 nykouu",
       "license-type", GTK_LICENSE_GPL_3_0,
-      "website", "https://usebazaar.org",
-      "issue-url", "https://github.com/bazaar-org/bazaar/issues",
       NULL);
+
+  adw_about_dialog_add_credit_section (
+      ADW_ABOUT_DIALOG (dialog),
+      _ ("Based on Bazaar by"),
+      bazaar_developers);
 
   adw_about_dialog_add_acknowledgement_section (
       ADW_ABOUT_DIALOG (dialog),
@@ -788,6 +804,7 @@ bz_application_flathub_login_action (GSimpleAction *action,
                                      GVariant      *parameter,
                                      gpointer       user_data)
 {
+#if HAVE_FLATHUB_LOGIN
   BzApplication     *self       = user_data;
   GtkWindow         *window     = NULL;
   BzAuthState       *auth_state = NULL;
@@ -801,6 +818,7 @@ bz_application_flathub_login_action (GSimpleAction *action,
   login_page = bz_login_page_new (auth_state);
 
   bz_window_push_page (BZ_WINDOW (window), login_page);
+#endif
 }
 
 static void
@@ -850,9 +868,9 @@ bz_application_quit_action (GSimpleAction *action,
   conn = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, &error);
   if (conn != NULL)
     g_dbus_connection_call_sync (
-        conn, "io.github.kolunmi.Bazaar.SearchProvider",
-        "/io/github/kolunmi/Bazaar/SearchProvider",
-        "io.github.kolunmi.Bazaar.Daemon",
+        conn, "org.flamingo.Store.SearchProvider",
+        "/org/flamingo/Store/SearchProvider",
+        "org.flamingo.Store.Daemon",
         "Quit", NULL, NULL, G_DBUS_CALL_FLAGS_NONE,
         -1, NULL, &error);
 
@@ -872,7 +890,6 @@ static const GActionEntry app_actions[] = {
   {      "sync-remotes",      bz_application_sync_remotes_action, NULL },
   {            "search",            bz_application_search_action,  "s" },
   {       "show-app-id",       bz_application_show_app_id_action,  "s" },
-  {            "donate",            bz_application_donate_action, NULL },
   {  "bazaar-inspector",  bz_application_bazaar_inspector_action, NULL },
   { "toggle-debug-mode", bz_application_toggle_debug_mode_action, NULL },
   {     "open-location",     bz_application_open_location_action,  "s" },
@@ -883,6 +900,7 @@ bz_application_init (BzApplication *self)
 {
   self->running = FALSE;
   g_weak_ref_init (&self->main_window, NULL);
+  self->aur_apps_only = TRUE;
 
   g_action_map_add_action_entries (
       G_ACTION_MAP (self),
@@ -1030,10 +1048,10 @@ init_fiber (BzWeakRef *wr)
               ADW_ALERT_DIALOG (alert),
               _ ("Ubuntu 25.10 and newer have messed up default security rules, "
                  "making it <b>impossible to install apps</b> from the Flatpak version "
-                 "of Bazaar, please just use the normal package for now by using\n\n"
+                 "of Flamingo Store, please just use the normal package for now by using\n\n"
                  "<tt>sudo apt install bazaar</tt>\n\n"
                  "You can then remove this Flatpak version with\n\n"
-                 "<tt>flatpak uninstall io.github.kolunmi.Bazaar</tt>"));
+                 "<tt>flatpak uninstall org.flamingo.Store</tt>"));
           adw_alert_dialog_add_response (ADW_ALERT_DIALOG (alert), "ok", _ ("Continue Anyway"));
           adw_alert_dialog_set_default_response (ADW_ALERT_DIALOG (alert), "ok");
           adw_alert_dialog_set_close_response (ADW_ALERT_DIALOG (alert), "ok");
@@ -1123,8 +1141,10 @@ init_fiber (BzWeakRef *wr)
   self->flatpak = dex_await_object (bz_flatpak_instance_new (), &local_error);
   if (self->flatpak == NULL)
     return dex_future_new_for_error (g_steal_pointer (&local_error));
-  bz_transaction_manager_set_backend (self->transactions, BZ_BACKEND (self->flatpak));
-  bz_state_info_set_backend (self->state, BZ_BACKEND (self->flatpak));
+  g_clear_object (&self->backend);
+  self->backend = bz_multi_backend_new (self->flatpak);
+  bz_transaction_manager_set_backend (self->transactions, BZ_BACKEND (self->backend));
+  bz_state_info_set_backend (self->state, BZ_BACKEND (self->backend));
 
   has_flathub = dex_await_boolean (
       bz_flatpak_instance_has_flathub (self->flatpak, NULL),
@@ -1152,10 +1172,10 @@ init_fiber (BzWeakRef *wr)
           _ ("Set Up System Flathub?"));
       adw_alert_dialog_format_body (
           ADW_ALERT_DIALOG (alert),
-          _ ("The system Flathub remote is not set up. Bazaar requires "
+          _ ("The system Flathub remote is not set up. Flamingo Store requires "
              "Flathub to be configured on the system Flatpak installation "
              "to browse and install applications.\n\n"
-             "You can still use Bazaar to browse and remove already installed apps."));
+             "You can still use Flamingo Store to browse and remove already installed apps."));
 #else
       adw_alert_dialog_format_heading (
           ADW_ALERT_DIALOG (alert),
@@ -1163,8 +1183,8 @@ init_fiber (BzWeakRef *wr)
       adw_alert_dialog_format_body (
           ADW_ALERT_DIALOG (alert),
           _ ("Flathub is not set up on this system. "
-             "You will not be able to browse and install applications in Bazaar if its unavailable.\n\n"
-             "You can still use Bazaar to browse and remove already installed apps."));
+             "You will not be able to browse and install applications in Flamingo Store if its unavailable.\n\n"
+             "You can still use Flamingo Store to browse and remove already installed apps."));
 #endif
       adw_alert_dialog_add_responses (
           ADW_ALERT_DIALOG (alert),
@@ -1199,9 +1219,21 @@ init_fiber (BzWeakRef *wr)
     }
   bz_state_info_set_has_flathub (self->state, has_flathub);
 
+  /* FlatPark, once (Flamingo Store); not again if it is removed later */
+  if (has_flathub &&
+      !g_settings_get_boolean (self->settings, "flatpark-added"))
+    {
+      g_autoptr (GError) park_error = NULL;
+
+      if (dex_await (bz_flatpak_instance_ensure_has_flatpark (self->flatpak, NULL), &park_error))
+        g_settings_set_boolean (self->settings, "flatpark-added", TRUE);
+      else
+        g_warning ("Could not add FlatPark: %s", park_error != NULL ? park_error->message : "?");
+    }
+
   self->installed_set = dex_await_boxed (
       bz_backend_retrieve_install_ids (
-          BZ_BACKEND (self->flatpak), NULL),
+          BZ_BACKEND (self->backend), NULL),
       &local_error);
   if (self->installed_set == NULL)
     {
@@ -1215,7 +1247,7 @@ init_fiber (BzWeakRef *wr)
     }
 
   repos = dex_await_object (
-      bz_backend_list_repositories (BZ_BACKEND (self->flatpak), NULL),
+      bz_backend_list_repositories (BZ_BACKEND (self->backend), NULL),
       &local_error);
 
   if (repos != NULL)
@@ -1805,6 +1837,17 @@ respond_to_flatpak_fiber (BzWeakRef             *wr,
                 break;
               }
 
+            /* the group follows this copy of the entry too: the cache can
+             * hand back another copy than the one the group was told of
+             * (one made by a search, say), whose change would otherwise
+             * never reach it (Flamingo Store) */
+            {
+              BzEntryGroup *group = g_hash_table_lookup (self->ids_to_groups, bz_entry_get_id (entry));
+
+              if (group != NULL)
+                bz_entry_group_connect_living (group, entry);
+            }
+
             switch (kind)
               {
               case BZ_BACKEND_NOTIFICATION_KIND_INSTALL_DONE:
@@ -1911,7 +1954,7 @@ respond_to_flatpak_fiber (BzWeakRef             *wr,
             bz_state_info_set_background_task_label (self->state, _ ("Refreshing…"));
 
             repos = dex_await_object (
-                bz_backend_list_repositories (BZ_BACKEND (self->flatpak), NULL),
+                bz_backend_list_repositories (BZ_BACKEND (self->backend), NULL),
                 &local_error);
 
             if (repos != NULL)
@@ -1924,7 +1967,7 @@ respond_to_flatpak_fiber (BzWeakRef             *wr,
 
             installed_set = dex_await_boxed (
                 bz_backend_retrieve_install_ids (
-                    BZ_BACKEND (self->flatpak), NULL),
+                    BZ_BACKEND (self->backend), NULL),
                 &local_error);
             if (installed_set == NULL)
               {
@@ -2110,7 +2153,7 @@ open_flatpakref_fiber (BzWeakRef *wr,
   bz_weak_get_or_return_reject (self, &wr->ref);
   dex_await (dex_ref (self->ready_to_open_files), NULL);
 
-  future = bz_backend_load_local_package (BZ_BACKEND (self->flatpak), file, NULL);
+  future = bz_backend_load_local_package (BZ_BACKEND (self->backend), file, NULL);
   dex_await (dex_ref (future), NULL);
 
   value = dex_future_get_value (future, &local_error);
@@ -2237,7 +2280,7 @@ init_fiber_finally (DexFuture *future,
   if (value != NULL)
     {
       self->flatpak_notifs = bz_backend_create_notification_channel (
-          BZ_BACKEND (self->flatpak));
+          BZ_BACKEND (self->backend));
       self->notif_watch = dex_future_then_loop (
           dex_channel_receive (self->flatpak_notifs),
           (DexFutureCallback) watch_backend_notifs_then_loop_cb,
@@ -2283,10 +2326,16 @@ init_fiber_finally (DexFuture *future,
 
       bz_malcontent_service_start (self->malcontent);
 
+#if HAVE_FLATHUB_LOGIN
       g_object_bind_property (
           bz_state_info_get_auth_state (self->state), "authenticated",
           g_action_map_lookup_action (G_ACTION_MAP (self), "flathub-login"), "enabled",
           G_BINDING_SYNC_CREATE | G_BINDING_INVERT_BOOLEAN);
+#else
+      /* (built without a web view: the menu hides the item) */
+      g_simple_action_set_enabled (
+          G_SIMPLE_ACTION (g_action_map_lookup_action (G_ACTION_MAP (self), "flathub-login")), FALSE);
+#endif
     }
   else
     {
@@ -2416,6 +2465,9 @@ cache_write_back_finally (DexFuture *future,
 
       group = g_ptr_array_index (notify_groups, i);
       g_object_notify (G_OBJECT (group), "ui-entry");
+      /* an AUR package no catalogue knows: its project's name, icon and
+       * pictures, in the background, on the copy its tile shows */
+      fill_upstream_for_group (self, group);
     }
 
   if (update_filters)
@@ -2425,6 +2477,46 @@ cache_write_back_finally (DexFuture *future,
     }
 
   return dex_future_new_true ();
+}
+
+static DexFuture *
+upstream_ui_entry_ready (DexFuture *future,
+                         BzResult  *result)
+{
+  const GValue *value = dex_future_get_value (future, NULL);
+  BzEntry      *entry = NULL;
+  BzEntryGroup *group = g_object_get_data (G_OBJECT (result), "flamingo-store-group");
+  BzEntryCacheManager *cache = g_object_get_data (G_OBJECT (result), "flamingo-store-cache");
+
+  if (value == NULL || !G_VALUE_HOLDS_OBJECT (value))
+    return NULL;
+  entry = g_value_get_object (value);
+  if (BZ_IS_PACMAN_ENTRY (entry) && bz_pacman_entry_is_aur (BZ_PACMAN_ENTRY (entry)))
+    bz_upstream_metainfo_fill (BZ_PACMAN_ENTRY (entry), group, cache);
+  return NULL;
+}
+
+/* Fills the copy of a group's entry its tiles show (Flamingo Store) */
+static void
+fill_upstream_for_group (BzApplication *self,
+                         BzEntryGroup  *group)
+{
+  g_autoptr (BzResult) result = NULL;
+
+  if (!bz_entry_group_is_aur_only (group))
+    {
+      g_debug ("upstream: %s is not the AUR's alone", bz_entry_group_get_id (group));
+      return;
+    }
+  result = bz_entry_group_dup_ui_entry (group);
+  if (result == NULL)
+    return;
+  g_object_set_data_full (G_OBJECT (result), "flamingo-store-group", g_object_ref (group), g_object_unref);
+  g_object_set_data_full (G_OBJECT (result), "flamingo-store-cache", g_object_ref (self->cache), g_object_unref);
+  /* (the result held until it is filled: the group's copy stays the same) */
+  dex_future_disown (dex_future_then (bz_result_dup_future (result),
+                                      (DexFutureCallback) upstream_ui_entry_ready,
+                                      g_object_ref (result), g_object_unref));
 }
 
 static DexFuture *
@@ -2533,7 +2625,8 @@ fiber_replace_entry (BzApplication *self,
       unique_id_checksum == NULL)
     return;
 
-  user           = bz_flatpak_entry_is_user (BZ_FLATPAK_ENTRY (entry));
+  /* (a package of pacman's has no scope, addons or runtime) */
+  user           = BZ_IS_FLATPAK_ENTRY (entry) && bz_flatpak_entry_is_user (BZ_FLATPAK_ENTRY (entry));
   name_to_addons = user ? self->usr_name_to_addons : self->sys_name_to_addons;
 
   installed = g_hash_table_contains (self->installed_set, unique_id);
@@ -2543,7 +2636,7 @@ fiber_replace_entry (BzApplication *self,
   if (version != NULL && *version != '\0')
     bz_entry_set_installed_version (entry, version);
 
-  flatpak_id = bz_flatpak_entry_get_flatpak_id (BZ_FLATPAK_ENTRY (entry));
+  flatpak_id = BZ_IS_FLATPAK_ENTRY (entry) ? bz_flatpak_entry_get_flatpak_id (BZ_FLATPAK_ENTRY (entry)) : NULL;
   if (flatpak_id != NULL)
     {
       GPtrArray *addons = NULL;
@@ -2576,7 +2669,9 @@ fiber_replace_entry (BzApplication *self,
       if (self->ignore_eol_set != NULL)
         ignore_eol = g_hash_table_contains (self->ignore_eol_set, id);
 
-      runtime_name = bz_flatpak_entry_get_application_runtime (BZ_FLATPAK_ENTRY (entry));
+      runtime_name = BZ_IS_FLATPAK_ENTRY (entry)
+                         ? bz_flatpak_entry_get_application_runtime (BZ_FLATPAK_ENTRY (entry))
+                         : NULL;
       if (!ignore_eol &&
           runtime_name != NULL)
         {
@@ -2631,8 +2726,9 @@ fiber_replace_entry (BzApplication *self,
     {
       const char *extension_of_what = NULL;
 
-      extension_of_what = bz_flatpak_entry_get_addon_extension_of_ref (
-          BZ_FLATPAK_ENTRY (entry));
+      extension_of_what = BZ_IS_FLATPAK_ENTRY (entry)
+                              ? bz_flatpak_entry_get_addon_extension_of_ref (BZ_FLATPAK_ENTRY (entry))
+                              : NULL;
 
       if (extension_of_what != NULL &&
           g_str_has_prefix (extension_of_what, "app/"))
@@ -2702,7 +2798,7 @@ fiber_check_for_updates (BzApplication *self)
   bz_state_info_set_checking_for_updates (self->state, TRUE);
 
   update_ids = dex_await_boxed (
-      bz_backend_retrieve_update_ids (BZ_BACKEND (self->flatpak), NULL),
+      bz_backend_retrieve_update_ids (BZ_BACKEND (self->backend), NULL),
       &local_error);
   window = gtk_application_get_active_window (GTK_APPLICATION (self));
   if (update_ids != NULL &&
@@ -2717,7 +2813,18 @@ fiber_check_for_updates (BzApplication *self)
           const char *unique_id = NULL;
 
           unique_id = g_ptr_array_index (update_ids, i);
-          g_ptr_array_add (futures, bz_entry_cache_manager_get (self->cache, unique_id));
+          /* (a package that is no app: made here, it is in no cache) */
+          if (g_str_has_prefix (unique_id, BZ_PACMAN_OTHER_UPDATE_PREFIX))
+            {
+              g_autoptr (BzEntry) other = bz_pacman_entry_new_other_update (unique_id);
+
+              g_ptr_array_add (futures, other != NULL
+                                            ? dex_future_new_for_object (other)
+                                            : dex_future_new_reject (G_IO_ERROR, G_IO_ERROR_INVALID_DATA,
+                                                                     "Not an update: %s", unique_id));
+            }
+          else
+            g_ptr_array_add (futures, bz_entry_cache_manager_get (self->cache, unique_id));
         }
 
       dex_await (
@@ -2882,6 +2989,8 @@ disable_blocklists_changed (BzApplication *self,
 {
   gtk_filter_changed (GTK_FILTER (self->group_filter), GTK_FILTER_CHANGE_DIFFERENT);
   gtk_filter_changed (GTK_FILTER (self->appid_filter), GTK_FILTER_CHANGE_DIFFERENT);
+  if (self->installed_filter != NULL)
+    gtk_filter_changed (GTK_FILTER (self->installed_filter), GTK_FILTER_CHANGE_DIFFERENT);
 }
 
 static void
@@ -2906,6 +3015,7 @@ show_hide_app_setting_changed (BzApplication *self,
   bz_state_info_set_show_only_foss (self->state, g_settings_get_boolean (self->settings, "show-only-foss"));
   bz_state_info_set_show_only_flathub (self->state, g_settings_get_boolean (self->settings, "show-only-flathub"));
   bz_state_info_set_show_only_verified (self->state, g_settings_get_boolean (self->settings, "show-only-verified"));
+  self->aur_apps_only = g_settings_get_boolean (self->settings, "aur-apps-only");
 
   gtk_filter_changed (GTK_FILTER (self->group_filter), GTK_FILTER_CHANGE_DIFFERENT);
   gtk_filter_changed (GTK_FILTER (self->appid_filter), GTK_FILTER_CHANGE_DIFFERENT);
@@ -3264,12 +3374,12 @@ init_service_struct (BzApplication *self,
 
   g_type_ensure (BZ_TYPE_INTERNAL_CONFIG);
   internal_config_bytes = g_resources_lookup_data (
-      "/io/github/kolunmi/Bazaar/internal-config.yaml",
+      "/org/flamingo/Store/internal-config.yaml",
       G_RESOURCE_LOOKUP_FLAGS_NONE,
       NULL);
   g_assert (internal_config_bytes != NULL);
   internal_config_parser = bz_yaml_parser_new_for_resource_schema (
-      "/io/github/kolunmi/Bazaar/internal-config-schema.xml");
+      "/org/flamingo/Store/internal-config-schema.xml");
   g_assert (internal_config_parser != NULL);
   internal_config_parse_results = bz_parser_process_bytes (
       BZ_PARSER (internal_config_parser), internal_config_bytes, &local_error);
@@ -3289,7 +3399,7 @@ init_service_struct (BzApplication *self,
       g_autoptr (GHashTable) parse_results = NULL;
 
       parser = bz_yaml_parser_new_for_resource_schema (
-          "/io/github/kolunmi/Bazaar/main-config-schema.xml");
+          "/org/flamingo/Store/main-config-schema.xml");
 
       parse_results = bz_parser_process_bytes (
           BZ_PARSER (parser), config_bytes, &local_error);
@@ -3444,7 +3554,7 @@ init_service_struct (BzApplication *self,
   g_type_ensure (BZ_TYPE_BLOCKLIST);
   g_type_ensure (BZ_TYPE_BLOCKLIST_CONDITION);
   self->blocklist_parser = bz_yaml_parser_new_for_resource_schema (
-      "/io/github/kolunmi/Bazaar/blocklist-schema.xml");
+      "/org/flamingo/Store/blocklist-schema.xml");
 
   self->txt_blocklist_parser = bz_newline_parser_new (
       TRUE, MAX_IDS_PER_BLOCKLIST);
@@ -3454,7 +3564,7 @@ init_service_struct (BzApplication *self,
   g_type_ensure (BZ_TYPE_CURATED_SECTION);
   g_type_ensure (BZ_TYPE_CURATED_ARTICLE);
   self->curated_parser = bz_yaml_parser_new_for_resource_schema (
-      "/io/github/kolunmi/Bazaar/curated-config-schema.xml");
+      "/org/flamingo/Store/curated-config-schema.xml");
 
   self->cache = bz_entry_cache_manager_new ();
 
@@ -3528,6 +3638,13 @@ init_service_struct (BzApplication *self,
   g_signal_connect_swapped (
       self->settings,
       "changed::hide-eol",
+      G_CALLBACK (show_hide_app_setting_changed),
+      self);
+
+  self->aur_apps_only = g_settings_get_boolean (self->settings, "aur-apps-only");
+  g_signal_connect_swapped (
+      self->settings,
+      "changed::aur-apps-only",
       G_CALLBACK (show_hide_app_setting_changed),
       self);
 
@@ -3625,7 +3742,10 @@ init_service_struct (BzApplication *self,
       self);
 
   bz_state_info_set_all_entry_groups (self->state, G_LIST_MODEL (self->groups));
-  bz_state_info_set_all_installed_entry_groups (self->state, G_LIST_MODEL (self->installed_apps));
+  self->installed_filter  = gtk_custom_filter_new ((GtkCustomFilterFunc) installed_group_visible, self, NULL);
+  self->installed_visible = gtk_filter_list_model_new (G_LIST_MODEL (g_object_ref (self->installed_apps)),
+                                                       GTK_FILTER (g_object_ref (self->installed_filter)));
+  bz_state_info_set_all_installed_entry_groups (self->state, G_LIST_MODEL (self->installed_visible));
   bz_state_info_set_filtered_entry_groups (self->state, G_LIST_MODEL (self->group_filter_model));
   bz_state_info_set_application_factory (self->state, self->application_factory);
   bz_state_info_set_blocklists (self->state, G_LIST_MODEL (self->blocklists));
@@ -4049,6 +4169,27 @@ cmp_group (BzEntryGroup *a,
   return strcasecmp (title_a, title_b);
 }
 
+/* An AUR package with no window, which "aur-apps-only" hides: one of no
+ * catalogue's app whose variants are all marked so in the AUR's list */
+static gboolean
+is_hidden_aur_non_app (BzApplication *self,
+                       BzEntryGroup  *group)
+{
+  g_autoptr (GHashTable) non_apps = NULL;
+
+  if (!self->aur_apps_only || !bz_entry_group_is_aur_only (group))
+    return FALSE;
+  non_apps = bz_pacman_aur_dup_non_apps ();
+  return non_apps != NULL && g_hash_table_contains (non_apps, bz_entry_group_get_id (group));
+}
+
+static gboolean
+installed_group_visible (BzEntryGroup  *group,
+                         BzApplication *self)
+{
+  return !is_hidden_aur_non_app (self, group);
+}
+
 static gboolean
 validate_group_for_ui (BzApplication *self,
                        BzEntryGroup  *group)
@@ -4068,6 +4209,9 @@ validate_group_for_ui (BzApplication *self,
     return FALSE;
   if (bz_state_info_get_show_only_verified (self->state) &&
       !bz_entry_group_get_is_verified (group))
+    return FALSE;
+  /* an AUR package with no window, like Pamac's Software Mode leaves out */
+  if (is_hidden_aur_non_app (self, group))
     return FALSE;
 
   if (self->malcontent != NULL)

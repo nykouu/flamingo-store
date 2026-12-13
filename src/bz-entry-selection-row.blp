@@ -18,5 +18,5 @@ template $BzEntrySelectionRow: Adw.ActionRow {
   }
 
   title: bind template.repository as <$BzRepository>.title;
-  subtitle: bind $get_subtitle(template.entry as <$BzFlatpakEntry>.flatpak-version, template.repository as <$BzRepository>.is-user) as <string>;
+  subtitle: bind $get_subtitle(template.entry, template.repository as <$BzRepository>.is-user) as <string>;
 }
