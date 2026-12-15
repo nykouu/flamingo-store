@@ -14,7 +14,8 @@ BuildRequires:  gcc
 BuildRequires:  meson
 BuildRequires:  git
 BuildRequires:  gettext
-BuildRequires:  blueprint-compiler >= 0.20
+BuildRequires:  blueprint-compiler
+BuildRequires:  python3-gobject
 BuildRequires:  desktop-file-utils
 BuildRequires:  /usr/bin/xmllint
 BuildRequires:  /usr/bin/appstreamcli

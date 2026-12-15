@@ -25,6 +25,8 @@ if [ "${1:-}" = deps ]; then
     apt-get update
     apt-get install -y --no-install-recommends dpkg-dev
     apt-get build-dep -y ./
+    # Ubuntu 26.04's blueprint-compiler is older than the 0.20 the build needs.
+    packaging/ci/blueprint.sh
     exit 0
 fi
 OUT=$(realpath -m "${1:-$ROOT/out}")

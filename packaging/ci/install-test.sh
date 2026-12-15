@@ -10,7 +10,7 @@ set -eu
 DIR=$1; shift
 . /etc/os-release
 echo "== $PRETTY_NAME"
-case " $ID $ID_LIKE " in
+case " $ID ${ID_LIKE:-} " in
     *" arch "*)
         pacman -Syu --noconfirm
         pacman -U --noconfirm "$DIR"/*.pkg.tar.zst ;;
@@ -21,7 +21,7 @@ case " $ID $ID_LIKE " in
     *" fedora "*)
         dnf install -y "$DIR"/*.rpm ;;
     *" suse "*|*" opensuse "*)
-        zypper --non-interactive --no-gpg-checks install --allow-unsigned-rpm "$DIR"/*.rpm ;;
+        zypper --non-interactive --no-gpg-checks install --force-resolution --allow-unsigned-rpm "$DIR"/*.rpm ;;
     *) echo "no installer for $ID" >&2; exit 1 ;;
 esac
 fail=0
