@@ -549,6 +549,19 @@ bz_pacman_entry_is_aur (BzPacmanEntry *self)
   return g_strcmp0 (self->repo, BZ_PACMAN_AUR_REPO) == 0;
 }
 
+gboolean
+bz_pacman_entry_is_appimage (BzPacmanEntry *self)
+{
+  g_return_val_if_fail (BZ_IS_PACMAN_ENTRY (self), FALSE);
+  return g_strcmp0 (self->repo, BZ_PACMAN_APPIMAGE_REPO) == 0;
+}
+
+char *
+bz_appimage_dir (void)
+{
+  return g_build_filename (g_get_home_dir (), "Applications", NULL);
+}
+
 /* Opens the app the installed package brings: its desktop file, which
  * pacman -Qlq lists */
 gboolean
@@ -561,6 +574,16 @@ bz_pacman_entry_launch (BzPacmanEntry *self,
   g_autoptr (GSubprocess) subprocess = NULL;
 
   g_return_val_if_fail (BZ_IS_PACMAN_ENTRY (self), FALSE);
+
+  /* (an AppImage: the file itself) */
+  if (bz_pacman_entry_is_appimage (self))
+    {
+      g_autofree char *dir  = bz_appimage_dir ();
+      g_autofree char *path = g_build_filename (dir, self->name, NULL);
+      const char *run[]     = { path, NULL };
+
+      return g_spawn_async (g_get_home_dir (), (char **) run, NULL, G_SPAWN_DEFAULT, NULL, NULL, NULL, error);
+    }
 
   argv[2]    = self->name;
   subprocess = g_subprocess_newv (argv, G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, error);

@@ -49,6 +49,7 @@
 #include "config.h"
 
 #include <appstream.h>
+#include <errno.h>
 #include <flatpak.h>
 #include <glib/gi18n.h>
 #include <glib/gstdio.h>
@@ -86,6 +87,12 @@ struct _BzPacmanInstance
    * when a search finds them (bz_pacman_instance_search_aur()) */
   GMutex      search_mutex;
   GHashTable *searched; /* (locked search_mutex) package names */
+
+  /* ~/Applications, watched: an AppImage put there (Flamingo Files'
+   * install) or taken away shows in the Library at once */
+  GFileMonitor *appimage_monitor;
+  GHashTable   *appimages; /* the file names there now */
+  guint         appimage_scan;
 };
 
 static void backend_iface_init (BzBackendInterface *iface);
@@ -158,6 +165,87 @@ run_command (const char *const *argv,
     }
   if (out_output != NULL)
     *out_output = g_steal_pointer (&output);
+  return TRUE;
+}
+
+/* Runs @argv as run_command does, handing each line of its output to
+ * @on_line as it comes (how far pacman or makepkg has got); @log, when
+ * given, gets the output too. Blocks: fibers only. */
+static gboolean
+run_command_lines (const char *const *argv,
+                   const char        *cwd,
+                   const char *const *env,
+                   const char        *log,
+                   void (*on_line) (const char *line, gpointer user_data),
+                   gpointer           user_data,
+                   GCancellable      *cancellable,
+                   GError           **error)
+{
+  g_autoptr (GSubprocessLauncher) launcher = NULL;
+  g_autoptr (GSubprocess) subprocess       = NULL;
+  g_autoptr (GDataInputStream) lines       = NULL;
+  g_autoptr (GString) tail                 = g_string_new (NULL);
+  g_autoptr (GFileOutputStream) log_out    = NULL;
+
+  launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE |
+                                        G_SUBPROCESS_FLAGS_STDERR_MERGE);
+  g_subprocess_launcher_setenv (launcher, "LC_ALL", "C.UTF-8", TRUE);
+  for (guint i = 0; env != NULL && env[i] != NULL && env[i + 1] != NULL; i += 2)
+    g_subprocess_launcher_setenv (launcher, env[i], env[i + 1], TRUE);
+  if (cwd != NULL)
+    g_subprocess_launcher_set_cwd (launcher, cwd);
+  subprocess = g_subprocess_launcher_spawnv (launcher, argv, error);
+  if (subprocess == NULL)
+    return FALSE;
+  if (log != NULL)
+    {
+      g_autoptr (GFile) f = g_file_new_for_path (log);
+      log_out             = g_file_replace (f, NULL, FALSE, G_FILE_CREATE_NONE, NULL, NULL);
+    }
+
+  lines = g_data_input_stream_new (g_subprocess_get_stdout_pipe (subprocess));
+  for (;;)
+    {
+      g_autoptr (GError) read_error = NULL;
+      gsize            len          = 0;
+      g_autofree char *line         = g_data_input_stream_read_line_utf8 (lines, &len, cancellable, &read_error);
+
+      if (line == NULL)
+        {
+          if (read_error != NULL && g_error_matches (read_error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+            {
+              g_subprocess_force_exit (subprocess);
+              g_propagate_error (error, g_steal_pointer (&read_error));
+              return FALSE;
+            }
+          break;
+        }
+      if (log_out != NULL)
+        {
+          g_output_stream_write_all (G_OUTPUT_STREAM (log_out), line, len, NULL, NULL, NULL);
+          g_output_stream_write_all (G_OUTPUT_STREAM (log_out), "\n", 1, NULL, NULL, NULL);
+        }
+      g_string_append (tail, line);
+      g_string_append_c (tail, '\n');
+      if (tail->len > 4000)
+        g_string_erase (tail, 0, tail->len - 2000);
+      if (on_line != NULL)
+        on_line (line, user_data);
+    }
+  if (log_out != NULL)
+    g_output_stream_close (G_OUTPUT_STREAM (log_out), NULL, NULL);
+  if (!g_subprocess_wait (subprocess, cancellable, error))
+    {
+      g_subprocess_force_exit (subprocess);
+      return FALSE;
+    }
+  if (!g_subprocess_get_successful (subprocess))
+    {
+      /* the end of the output says what went wrong */
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, "%s failed: %s", argv[0],
+                   g_strstrip (tail->str + (tail->len > 1200 ? tail->len - 1200 : 0)));
+      return FALSE;
+    }
   return TRUE;
 }
 
@@ -1093,6 +1181,107 @@ set_installed_icon (BzEntry    *entry,
 }
 
 /* ------------------------------------------------------------------ */
+/* AppImages in ~/Applications */
+
+/* An AppImage: named so, or an ELF program with the AppImage mark */
+static gboolean
+is_appimage_file (const char *path)
+{
+  g_autofree char *down = g_ascii_strdown (path, -1);
+  guchar head[11]       = { 0 };
+  FILE  *f              = NULL;
+  gboolean marked       = FALSE;
+
+  if (!g_file_test (path, G_FILE_TEST_IS_REGULAR))
+    return FALSE;
+  if (g_str_has_suffix (down, ".appimage"))
+    return TRUE;
+  if ((f = fopen (path, "rb")) == NULL)
+    return FALSE;
+  marked = fread (head, 1, sizeof head, f) == sizeof head &&
+           memcmp (head, "\177ELF", 4) == 0 && head[8] == 'A' && head[9] == 'I' &&
+           (head[10] == 1 || head[10] == 2);
+  fclose (f);
+  return marked;
+}
+
+/* The menu entry Flamingo Files (or Teku) made when it installed @path:
+ * teku-*.desktop with X-Teku-AppImage=@path; NULL when there is none */
+static char *
+appimage_menu_entry (const char *path)
+{
+  g_autofree char *menu   = g_build_filename (g_get_user_data_dir (), "applications", NULL);
+  g_autoptr (GDir) dir    = g_dir_open (menu, 0, NULL);
+  g_autofree char *marker = g_strdup_printf ("X-Teku-AppImage=%s\n", path);
+  const char *name        = NULL;
+
+  while (dir != NULL && (name = g_dir_read_name (dir)) != NULL)
+    {
+      g_autofree char *file = NULL;
+      g_autofree char *text = NULL;
+
+      if (!g_str_has_prefix (name, "teku-") || !g_str_has_suffix (name, ".desktop"))
+        continue;
+      file = g_build_filename (menu, name, NULL);
+      if (g_file_get_contents (file, &text, NULL, NULL) && strstr (text, marker) != NULL)
+        return g_steal_pointer (&file);
+    }
+  return NULL;
+}
+
+/* A readable name from an AppImage's file name: "Artcraft Launcher" for
+ * artcraft-launcher-0.20.9-linux-x86_64.AppImage (the version, the system
+ * and the machine left out) */
+static char *
+appimage_title (const char *file)
+{
+  static const char *drop[] = { "linux", "x86", "x86_64", "amd64", "x64", "arm64", "aarch64",
+                                "armhf", "i386", "i686", "appimage", "glibc", "gnu", NULL };
+  g_autofree char *stem     = g_strdup (file);
+  g_autoptr (GString) title = g_string_new (NULL);
+  char  *dot                = NULL;
+  g_auto (GStrv) words      = NULL;
+
+  if ((dot = strrchr (stem, '.')) != NULL && g_ascii_strcasecmp (dot, ".appimage") == 0)
+    *dot = '\0';
+  words = g_regex_split_simple ("[-_ ]+", stem, 0, 0);
+  for (guint i = 0; words[i] != NULL; i++)
+    {
+      g_autofree char *down = g_ascii_strdown (words[i], -1);
+
+      if (*down == '\0' || g_strv_contains (drop, down))
+        continue;
+      /* (from the version on, nothing more of the name) */
+      if (g_ascii_isdigit (down[0]) || (down[0] == 'v' && g_ascii_isdigit (down[1])))
+        break;
+      if (title->len > 0)
+        g_string_append_c (title, ' ');
+      g_string_append_c (title, g_ascii_toupper (words[i][0]));
+      g_string_append (title, words[i] + 1);
+    }
+  return title->len > 0 ? g_string_free (g_steal_pointer (&title), FALSE) : g_strdup (stem);
+}
+
+/* The AppImages' file names (not paths) in ~/Applications */
+static GPtrArray *
+list_appimages (void)
+{
+  g_autofree char *apps  = bz_appimage_dir ();
+  g_autoptr (GDir) dir   = g_dir_open (apps, 0, NULL);
+  GPtrArray  *out        = g_ptr_array_new_with_free_func (g_free);
+  const char *name       = NULL;
+
+  while (dir != NULL && (name = g_dir_read_name (dir)) != NULL)
+    {
+      g_autofree char *path = g_build_filename (apps, name, NULL);
+
+      if (*name != '.' && is_appimage_file (path))
+        g_ptr_array_add (out, g_strdup (name));
+    }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
 /* entries */
 
 static BzEntry *
@@ -1164,6 +1353,81 @@ make_entry (const char  *repo,
   return BZ_ENTRY (g_steal_pointer (&entry));
 }
 
+/* An AppImage in ~/Applications (@file, its name there), as an installed
+ * app: named and drawn as the menu entry Flamingo Files made for it says,
+ * else by its file's name */
+static BzEntry *
+appimage_entry (const char *file)
+{
+  g_autofree char *apps = bz_appimage_dir ();
+  g_autofree char *path      = g_build_filename (apps, file, NULL);
+  g_autofree char *menu      = appimage_menu_entry (path);
+  g_autoptr (GKeyFile) keys  = g_key_file_new ();
+  g_autofree char *title     = NULL;
+  g_autofree char *icon      = NULL;
+  g_autofree char *plain     = NULL;
+  g_autofree char *id        = NULL;
+  BzEntry         *entry     = NULL;
+
+  if (menu != NULL && g_key_file_load_from_file (keys, menu, G_KEY_FILE_NONE, NULL))
+    {
+      title = g_key_file_get_locale_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NAME, NULL, NULL);
+      icon  = g_key_file_get_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_ICON, NULL);
+    }
+  if (title == NULL || *title == '\0')
+    {
+      g_free (title);
+      title = appimage_title (file);
+    }
+  entry = make_entry (BZ_PACMAN_APPIMAGE_REPO, file, file, NULL, NULL,
+                      _ ("An AppImage in your Applications folder"), NULL);
+  if (entry == NULL)
+    return NULL;
+  plain = g_ascii_strdown (title, -1);
+  g_strdelimit (plain, " ", '-');
+  id = g_strconcat ("appimage-", plain, NULL);
+  {
+    GStatBuf st;
+
+    if (g_stat (path, &st) == 0)
+      g_object_set (entry, "size", (guint64) st.st_size, "installed-size", (guint64) st.st_size, NULL);
+  }
+  g_object_set (entry,
+                "title", title,
+                "id", id,
+                "reinstallable", FALSE,
+                "searchable", FALSE,
+                NULL);
+  bz_pacman_entry_set_gui (BZ_PACMAN_ENTRY (entry), TRUE);
+  if (icon != NULL && g_path_is_absolute (icon) && g_file_test (icon, G_FILE_TEST_IS_REGULAR))
+    {
+      g_autofree char *module_dir      = bz_dup_module_dir ();
+      g_autofree char *hash            = g_compute_checksum_for_string (G_CHECKSUM_MD5, icon, -1);
+      g_autofree char *cache_name      = g_strdup_printf ("appimage-icon-%s%s", hash, g_str_has_suffix (icon, ".svg") ? ".svg" : ".png");
+      g_autoptr (GFile) source         = g_file_new_for_path (icon);
+      g_autoptr (GFile) cache_into     = g_file_new_build_filename (module_dir, bz_entry_get_unique_id_checksum (entry), cache_name, NULL);
+      g_autoptr (BzAsyncTexture) image = bz_async_texture_new_lazy (source, cache_into);
+
+      g_object_set (entry, "icon-paintable", image, NULL);
+    }
+  return entry;
+}
+
+/* The AppImages in ~/Applications, as installed apps */
+static void
+add_appimage_entries (GPtrArray *entries)
+{
+  g_autoptr (GPtrArray) files = list_appimages ();
+
+  for (guint i = 0; i < files->len; i++)
+    {
+      BzEntry *entry = appimage_entry (g_ptr_array_index (files, i));
+
+      if (entry != NULL)
+        g_ptr_array_add (entries, entry);
+    }
+}
+
 static void
 send_notif_all (BzPacmanInstance      *self,
                 BzBackendNotification *notif)
@@ -1184,6 +1448,118 @@ send_notif_all (BzPacmanInstance      *self,
       if (dex_channel_can_send (channel))
         dex_await (dex_channel_send (channel, dex_future_new_for_object (notif)), NULL);
     }
+}
+
+/* ------------------------------------------------------------------ */
+/* ~/Applications, watched */
+
+typedef struct
+{
+  BzPacmanInstance *self;
+  GPtrArray        *ids;
+} AppImagesAdded;
+
+/* (told once the entries are in the store's cache, which the notification
+ * of each is read back from) */
+static gboolean
+appimages_installed (gpointer user_data)
+{
+  AppImagesAdded *added = user_data;
+
+  for (guint i = 0; i < added->ids->len; i++)
+    {
+      g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+      bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_INSTALL_DONE);
+      bz_backend_notification_set_unique_id (notif, g_ptr_array_index (added->ids, i));
+      bz_backend_notification_set_version (notif, "");
+      send_notif_all (added->self, notif);
+    }
+  g_object_unref (added->self);
+  g_ptr_array_unref (added->ids);
+  g_free (added);
+  return G_SOURCE_REMOVE;
+}
+
+/* What changed in ~/Applications since it was last looked at: the new
+ * AppImages become entries, installed; those gone, removed */
+static gboolean
+appimages_rescan (gpointer user_data)
+{
+  BzPacmanInstance *self      = user_data;
+  g_autoptr (GPtrArray) files = list_appimages ();
+  g_autoptr (GHashTable) now  = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  g_autoptr (GPtrArray) fresh = g_ptr_array_new_with_free_func (g_object_unref);
+  GHashTableIter iter;
+  gpointer       key = NULL;
+
+  self->appimage_scan = 0;
+  for (guint i = 0; i < files->len; i++)
+    {
+      const char *file = g_ptr_array_index (files, i);
+
+      g_hash_table_add (now, g_strdup (file));
+      if (!g_hash_table_contains (self->appimages, file))
+        {
+          BzEntry *entry = appimage_entry (file);
+
+          if (entry != NULL)
+            g_ptr_array_add (fresh, entry);
+        }
+    }
+  g_hash_table_iter_init (&iter, self->appimages);
+  while (g_hash_table_iter_next (&iter, &key, NULL))
+    if (!g_hash_table_contains (now, key))
+      {
+        g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+        g_autofree char *unique_id              = bz_pacman_format_unique (BZ_PACMAN_APPIMAGE_REPO, key);
+
+        bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE);
+        bz_backend_notification_set_unique_id (notif, unique_id);
+        send_notif_all (self, notif);
+      }
+  if (fresh->len > 0)
+    {
+      AppImagesAdded *added = g_new0 (AppImagesAdded, 1);
+
+      {
+        g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+        bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_TELL_INCOMING);
+        bz_backend_notification_set_n_incoming (notif, fresh->len);
+        send_notif_all (self, notif);
+      }
+      added->self = g_object_ref (self);
+      added->ids  = g_ptr_array_new_with_free_func (g_free);
+      for (guint i = 0; i < fresh->len; i++)
+        {
+          g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+          bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_REPLACE_ENTRY);
+          bz_backend_notification_set_entry (notif, g_ptr_array_index (fresh, i));
+          send_notif_all (self, notif);
+          g_ptr_array_add (added->ids, g_strdup (bz_entry_get_unique_id (g_ptr_array_index (fresh, i))));
+        }
+      g_timeout_add (1500, appimages_installed, added);
+    }
+  g_hash_table_remove_all (self->appimages);
+  g_hash_table_iter_init (&iter, now);
+  while (g_hash_table_iter_next (&iter, &key, NULL))
+    g_hash_table_add (self->appimages, g_strdup (key));
+  return G_SOURCE_REMOVE;
+}
+
+static void
+appimages_changed (GFileMonitor     *monitor,
+                   GFile            *file,
+                   GFile            *other,
+                   GFileMonitorEvent event,
+                   BzPacmanInstance *self)
+{
+  /* (a copy writes for a while: looked at once it has settled) */
+  if (self->appimage_scan != 0)
+    g_source_remove (self->appimage_scan);
+  self->appimage_scan = g_timeout_add (1000, appimages_rescan, self);
 }
 
 static DexFuture *
@@ -1415,7 +1791,8 @@ retrieve_entries_fiber (TaskData *data)
         }
     }
 
-  g_debug ("%u entries of pacman's repositories and the AUR", entries->len);
+  add_appimage_entries (entries);
+  g_debug ("%u entries of pacman's repositories, the AUR and ~/Applications", entries->len);
 
   /* (an installed one no catalogue gave an icon: the one it installed) */
   for (guint i = 0; i < entries->len; i++)
@@ -1492,6 +1869,14 @@ retrieve_install_ids_fiber (TaskData *data)
                             bz_pacman_format_unique (pkg != NULL ? pkg->repo : BZ_PACMAN_AUR_REPO, key),
                             g_strdup (value));
     }
+  /* (the AppImages in ~/Applications) */
+  {
+    g_autoptr (GPtrArray) files = list_appimages ();
+
+    for (guint i = 0; i < files->len; i++)
+      g_hash_table_replace (ids, bz_pacman_format_unique (BZ_PACMAN_APPIMAGE_REPO, g_ptr_array_index (files, i)),
+                            g_strdup (""));
+  }
 
   return dex_future_new_take_boxed (G_TYPE_HASH_TABLE, g_steal_pointer (&ids));
 }
@@ -1677,6 +2062,123 @@ send_op (TransactionData                *data,
   dex_await (dex_channel_send (data->channel, dex_future_new_for_object (payload)), NULL);
 }
 
+/* How far an operation has got, told to the install buttons as their
+ * outline (as Flatpak's): pacman's and makepkg's own steps, read from what
+ * they print, each a share of [base, base + span] of the whole */
+typedef struct
+{
+  TransactionData *data;
+  GPtrArray       *ops;    /* (element-type BzBackendTransactionOpPayload) */
+  const char      *status;
+  double           base;
+  double           span;
+  double           last;
+  /* pacman: the packages it does, and how many it has fetched and done */
+  guint            total;
+  guint            fetched;
+  guint            done;
+} Progress;
+
+static void
+progress_tell (Progress *pr,
+               double    fraction)
+{
+  double at = pr->base + pr->span * CLAMP (fraction, 0.0, 1.0);
+
+  /* (never back, never done before it is: done is the op's last word;
+   * above 0, or it reads as "estimating") */
+  at = CLAMP (at, 0.01, 0.99);
+  if (at <= pr->last + 0.004)
+    return;
+  pr->last = at;
+  for (guint i = 0; i < pr->ops->len; i++)
+    send_op (pr->data, g_ptr_array_index (pr->ops, i), at, pr->status);
+}
+
+/* pacman's lines without a terminal (no bars): "Packages (3) …", " foo
+ * downloading...", "checking package integrity...", "installing foo...",
+ * ":: Running post-transaction hooks..." */
+static void
+pacman_line (const char *line,
+             gpointer    user_data)
+{
+  Progress   *pr = user_data;
+  const char *l  = line;
+  double      n;
+
+  while (*l == ' ')
+    l++;
+  if (g_str_has_prefix (l, "Packages (") || g_str_has_prefix (l, "Package ("))
+    {
+      pr->total = (guint) g_ascii_strtoull (strchr (l, '(') + 1, NULL, 10);
+      progress_tell (pr, 0.03);
+      return;
+    }
+  n = MAX (pr->total, 1);
+  if (g_str_has_suffix (l, " downloading...") || g_str_has_prefix (l, "downloading "))
+    progress_tell (pr, 0.05 + 0.4 * MIN (++pr->fetched, n) / n);
+  else if (g_str_has_prefix (l, "checking keyring"))
+    progress_tell (pr, 0.47);
+  else if (g_str_has_prefix (l, "checking package integrity"))
+    progress_tell (pr, 0.5);
+  else if (g_str_has_prefix (l, "loading package files"))
+    progress_tell (pr, 0.54);
+  else if (g_str_has_prefix (l, "checking for file conflicts"))
+    progress_tell (pr, 0.57);
+  else if (g_str_has_prefix (l, "checking available disk space"))
+    progress_tell (pr, 0.6);
+  else if (g_str_has_prefix (l, "installing ") || g_str_has_prefix (l, "upgrading ") ||
+           g_str_has_prefix (l, "reinstalling ") || g_str_has_prefix (l, "downgrading ") ||
+           g_str_has_prefix (l, "removing "))
+    progress_tell (pr, 0.62 + 0.3 * MIN (++pr->done, n) / n);
+  else if (strstr (l, "Running post-transaction hooks") != NULL)
+    progress_tell (pr, 0.94);
+}
+
+/* makepkg's steps ("==> Starting build()…"): building is most of it */
+static void
+makepkg_line (const char *line,
+              gpointer    user_data)
+{
+  static const struct { const char *step; double at; } steps[] = {
+    { "==> Making package", 0.02 },
+    { "==> Retrieving sources", 0.05 },
+    { "==> Validating source", 0.12 },
+    { "==> Extracting sources", 0.16 },
+    { "==> Starting prepare()", 0.2 },
+    { "==> Starting pkgver()", 0.22 },
+    { "==> Starting build()", 0.25 },
+    { "==> Starting check()", 0.72 },
+    { "==> Entering fakeroot", 0.78 },
+    { "==> Starting package()", 0.8 },
+    { "==> Tidying install", 0.88 },
+    { "==> Creating package", 0.92 },
+    { "==> Finished making", 1.0 },
+  };
+
+  for (guint i = 0; i < G_N_ELEMENTS (steps); i++)
+    if (g_str_has_prefix (line, steps[i].step))
+      {
+        progress_tell (user_data, steps[i].at);
+        return;
+      }
+}
+
+/* pacman run for @ops' progress over [base, base + span] */
+static gboolean
+run_pacman (TransactionData    *data,
+            const char *const  *argv,
+            GPtrArray          *ops,
+            const char         *status,
+            double              base,
+            double              span,
+            GError            **error)
+{
+  Progress pr = { data, ops, status, base, span, 0.0, 0, 0, 0 };
+
+  return run_command_lines (argv, NULL, NULL, NULL, pacman_line, &pr, data->cancellable, error);
+}
+
 /* Runs pacman through pkexec for @entries: one operation each, one command
  * for all, as pacman does them together */
 static void
@@ -1717,7 +2219,7 @@ run_operation (TransactionData           *data,
     }
   g_ptr_array_add (argv, NULL);
 
-  ok    = run_command ((const char *const *) argv->pdata, NULL, data->cancellable, &local_error);
+  ok    = run_pacman (data, (const char *const *) argv->pdata, ops, status, 0.0, 1.0, &local_error);
   local = read_local_packages (FALSE, NULL, NULL);
 
   for (guint i = 0; i < entries->len; i++)
@@ -1760,7 +2262,13 @@ repository_entries (GPtrArray   *entries,
     {
       BzPacmanEntry *entry = g_ptr_array_index (entries, i);
 
-      if (!bz_pacman_entry_is_aur (entry))
+      if (bz_pacman_entry_is_appimage (entry))
+        g_hash_table_replace (
+            errored, g_object_ref (entry),
+            g_error_new (G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                         _ ("%s is an AppImage: open it in Files to install it"),
+                         bz_pacman_entry_get_name (entry)));
+      else if (!bz_pacman_entry_is_aur (entry))
         g_ptr_array_add (repo_entries, g_object_ref (entry));
       else if (out_aur != NULL)
         g_ptr_array_add (out_aur, g_object_ref (entry));
@@ -1778,41 +2286,33 @@ repository_entries (GPtrArray   *entries,
 /* ------------------------------------------------------------------ */
 /* building from the AUR */
 
-/* Runs makepkg in @dir, its output in @log; stops it when cancelled */
+/* Runs makepkg in @dir, its output in @log; stops it when cancelled; its
+ * steps told through @pr (nullable) */
 static gboolean
 run_makepkg (const char   *dir,
              const char   *log,
+             Progress     *pr,
              GCancellable *cancellable,
              GError      **error)
 {
-  g_autoptr (GSubprocessLauncher) launcher = NULL;
-  g_autoptr (GSubprocess) subprocess       = NULL;
   /* no -s: the dependencies were installed before, with the user's
    * consent; makepkg stops if one is still missing */
   const char *argv[] = { "makepkg", "--force", "--noconfirm", "--nocolor", "--noprogressbar", NULL };
-
-  launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDERR_MERGE);
-  g_subprocess_launcher_setenv (launcher, "LC_ALL", "C.UTF-8", TRUE);
   /* (the packages in the build folder, wherever makepkg.conf puts them) */
-  g_subprocess_launcher_setenv (launcher, "PKGDEST", dir, TRUE);
-  g_subprocess_launcher_set_cwd (launcher, dir);
-  g_subprocess_launcher_set_stdout_file_path (launcher, log);
-  subprocess = g_subprocess_launcher_spawnv (launcher, argv, error);
-  if (subprocess == NULL)
-    return FALSE;
-  if (!g_subprocess_wait (subprocess, cancellable, error))
-    {
-      g_subprocess_force_exit (subprocess);
-      return FALSE;
-    }
-  if (!g_subprocess_get_successful (subprocess))
-    {
-      g_autofree char *output = NULL;
-      gsize            len    = 0;
+  const char *env[]  = { "PKGDEST", dir, NULL, NULL };
+  g_autoptr (GError) local_error = NULL;
 
-      g_file_get_contents (log, &output, &len, NULL);
-      g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, _ ("Building failed: %s"),
-                   g_strstrip (output != NULL ? output + (len > 1200 ? len - 1200 : 0) : (char *) ""));
+  if (!run_command_lines (argv, dir, env, log, pr != NULL ? makepkg_line : NULL, pr, cancellable, &local_error))
+    {
+      if (g_error_matches (local_error, G_IO_ERROR, G_IO_ERROR_FAILED))
+        {
+          const char *m = local_error->message;
+          const char *r = strstr (m, " failed: ");
+
+          g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, _ ("Building failed: %s"), r != NULL ? r + 9 : m);
+        }
+      else
+        g_propagate_error (error, g_steal_pointer (&local_error));
       return FALSE;
     }
   return TRUE;
@@ -1937,6 +2437,12 @@ build_and_install (TransactionData               *data,
   g_auto (GStrv) aur_dirs   = NULL;
   g_auto (GStrv) aur_shas   = NULL;
   gsize            length   = 0;
+  g_autoptr (GPtrArray) ops = NULL;
+  guint            n_aur    = 0;
+  double           at       = 0.0;
+  double           deps_w   = 0.0;
+  double           aur_w    = 0.0;
+  double           build_w  = 0.0;
 
   if (!bz_aur_review_take (bz_entry_get_unique_id (BZ_ENTRY (entry)), &dir, &repo_deps, &replaces,
                            &aur_dirs, &aur_shas, &sha256))
@@ -1960,6 +2466,17 @@ build_and_install (TransactionData               *data,
       return FALSE;
     }
 
+  /* (the outline's shares: the repositories' dependencies a tenth, the
+   * AUR's ones built first three tenths between them, the build itself the
+   * rest but its install, the last tenth) */
+  ops = g_ptr_array_new ();
+  g_ptr_array_add (ops, op);
+  n_aur  = aur_dirs != NULL ? g_strv_length (aur_dirs) : 0;
+  at     = 0.0;
+  deps_w = repo_deps != NULL && repo_deps[0] != NULL ? 0.1 : 0.0;
+  aur_w  = n_aur > 0 ? 0.3 : 0.0;
+  build_w = 0.9 - deps_w - aur_w;
+
   if (repo_deps != NULL && repo_deps[0] != NULL)
     {
       g_autoptr (GPtrArray) argv = g_ptr_array_new ();
@@ -1974,8 +2491,9 @@ build_and_install (TransactionData               *data,
       for (guint i = 0; repo_deps[i] != NULL; i++)
         g_ptr_array_add (argv, repo_deps[i]);
       g_ptr_array_add (argv, NULL);
-      if (!run_command ((const char *const *) argv->pdata, NULL, data->cancellable, error))
+      if (!run_pacman (data, (const char *const *) argv->pdata, ops, _ ("Installing dependencies"), at, deps_w, error))
         return FALSE;
+      at += deps_w;
     }
 
   /* the AUR packages it needs, deepest first, installed as dependencies */
@@ -1989,9 +2507,15 @@ build_and_install (TransactionData               *data,
 
       if (aur_shas == NULL || aur_shas[i] == NULL || !same_pkgbuild (aur_dirs[i], aur_shas[i], base, error))
         return FALSE;
-      send_op (data, op, 0.0, status);
-      if (!run_makepkg (aur_dirs[i], dep_log, data->cancellable, error))
-        return FALSE;
+      send_op (data, op, MAX (at, 0.0), status);
+      {
+        double   share = aur_w / n_aur;
+        Progress pr    = { data, ops, status, at, share * 0.85, 0.0, 0, 0, 0 };
+
+        if (!run_makepkg (aur_dirs[i], dep_log, &pr, data->cancellable, error))
+          return FALSE;
+        at += share * 0.85;
+      }
       pkgs = built_packages (aur_dirs[i], data->cancellable, error);
       if (pkgs == NULL)
         return FALSE;
@@ -2003,20 +2527,26 @@ build_and_install (TransactionData               *data,
       for (guint j = 0; j < pkgs->len; j++)
         g_ptr_array_add (argv, g_ptr_array_index (pkgs, j));
       g_ptr_array_add (argv, NULL);
-      if (!run_command ((const char *const *) argv->pdata, NULL, data->cancellable, error))
+      if (!run_pacman (data, (const char *const *) argv->pdata, ops, status, at, (aur_w / n_aur) * 0.15, error))
         return FALSE;
+      at += (aur_w / n_aur) * 0.15;
     }
 
-  send_op (data, op, 0.0, _ ("Building"));
+  send_op (data, op, MAX (at, 0.0), _ ("Building"));
   log = g_build_filename (dir, "..", "build.log", NULL);
-  if (!run_makepkg (dir, log, data->cancellable, error))
-    return FALSE;
+  {
+    Progress pr = { data, ops, _ ("Building"), at, build_w, 0.0, 0, 0, 0 };
+
+    if (!run_makepkg (dir, log, &pr, data->cancellable, error))
+      return FALSE;
+    at += build_w;
+  }
 
   package = built_package (dir, bz_pacman_entry_get_name (entry), data->cancellable, error);
   if (package == NULL)
     return FALSE;
 
-  send_op (data, op, 0.0, _ ("Installing"));
+  send_op (data, op, at, _ ("Installing"));
   {
     /* (the packages it replaces were shown in its review: pacman may
      * remove them, which --noconfirm alone refuses; --ask 4 says yes to
@@ -2025,7 +2555,7 @@ build_and_install (TransactionData               *data,
     const char *argv[]       = { "pkexec", "pacman", "-U", "--noconfirm", package, NULL };
     const char *argv_replace[] = { "pkexec", "pacman", "-U", "--noconfirm", "--ask", "4", package, NULL };
 
-    return run_command (replacing ? argv_replace : argv, NULL, data->cancellable, error);
+    return run_pacman (data, replacing ? argv_replace : argv, ops, _ ("Installing"), at, 1.0 - at, error);
   }
 }
 
@@ -2070,6 +2600,71 @@ run_aur_builds (TransactionData           *data,
     }
 }
 
+/* Removes AppImages: the file is deleted, with the menu entry and icon
+ * Flamingo Files made for it; no password asked (they are the user's) */
+static void
+remove_appimages (TransactionData *data,
+                  GPtrArray       *entries,
+                  GHashTable      *errored)
+{
+  g_autofree char *apps  = bz_appimage_dir ();
+  g_autofree char *icons = g_build_filename (g_get_user_data_dir (), "icons", "teku", NULL);
+  gboolean menu_changed  = FALSE;
+
+  for (guint i = 0; entries != NULL && i < entries->len; i++)
+    {
+      BzPacmanEntry *entry                          = g_ptr_array_index (entries, i);
+      g_autoptr (BzBackendTransactionOpPayload) op = bz_backend_transaction_op_payload_new ();
+      g_autofree char *path                         = g_build_filename (apps, bz_pacman_entry_get_name (entry), NULL);
+      g_autofree char *menu                         = appimage_menu_entry (path);
+
+      bz_backend_transaction_op_payload_set_entry (op, BZ_ENTRY (entry));
+      bz_backend_transaction_op_payload_set_name (op, bz_pacman_entry_get_name (entry));
+      send_op (data, op, 0.0, _ ("Removing"));
+
+      /* (only a file in ~/Applications, never through a link elsewhere) */
+      if (g_file_test (path, G_FILE_TEST_EXISTS) && g_unlink (path) != 0)
+        {
+          int err = errno;
+          g_autoptr (GError) error = g_error_new (G_IO_ERROR, g_io_error_from_errno (err),
+                                                  _ ("Could not delete %s: %s"), path, g_strerror (err));
+
+          g_object_set_data_full (G_OBJECT (op), "error", g_strdup (error->message), g_free);
+          g_hash_table_replace (errored, g_object_ref (entry), g_steal_pointer (&error));
+          send_op (data, op, 1.0, NULL);
+          continue;
+        }
+      if (menu != NULL)
+        {
+          g_autoptr (GKeyFile) keys = g_key_file_new ();
+          g_autofree char *icon     = NULL;
+
+          if (g_key_file_load_from_file (keys, menu, G_KEY_FILE_NONE, NULL))
+            icon = g_key_file_get_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_ICON, NULL);
+          if (icon != NULL && g_str_has_prefix (icon, icons))
+            g_unlink (icon);
+          g_unlink (menu);
+          menu_changed = TRUE;
+        }
+      send_op (data, op, 1.0, NULL);
+      {
+        g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+        bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE);
+        bz_backend_notification_set_unique_id (notif, bz_entry_get_unique_id (BZ_ENTRY (entry)));
+        send_notif_all (data->self, notif);
+      }
+    }
+  if (menu_changed)
+    {
+      g_autofree char *menu_dir = g_build_filename (g_get_user_data_dir (), "applications", NULL);
+      const char *argv[]        = { "update-desktop-database", menu_dir, NULL };
+
+      g_spawn_sync (NULL, (char **) argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
+                    NULL, NULL, NULL, NULL, NULL, NULL);
+    }
+}
+
 static DexFuture *
 transaction_fiber (TransactionData *data)
 {
@@ -2079,6 +2674,7 @@ transaction_fiber (TransactionData *data)
   g_autoptr (GPtrArray) updates       = NULL;
   g_autoptr (GPtrArray) aur_updates   = NULL;
   g_autoptr (GPtrArray) removals      = NULL;
+  g_autoptr (GPtrArray) appimages     = NULL;
   const char *install_args[]          = { "-S", "--noconfirm", "--needed", NULL };
   const char *update_args[]           = { "-Syu", "--noconfirm", NULL };
   const char *remove_args[]           = { "-Rs", "--noconfirm", NULL };
@@ -2091,8 +2687,13 @@ transaction_fiber (TransactionData *data)
   aur_updates = g_ptr_array_new_with_free_func (g_object_unref);
   updates  = repository_entries (data->updates, aur_updates, errored);
   removals = g_ptr_array_new_with_free_func (g_object_unref);
+  appimages = g_ptr_array_new_with_free_func (g_object_unref);
   for (guint i = 0; data->removals != NULL && i < data->removals->len; i++)
-    g_ptr_array_add (removals, g_object_ref (g_ptr_array_index (data->removals, i)));
+    {
+      BzPacmanEntry *entry = g_ptr_array_index (data->removals, i);
+
+      g_ptr_array_add (bz_pacman_entry_is_appimage (entry) ? appimages : removals, g_object_ref (entry));
+    }
 
   run_operation (data, installs, install_args, BZ_BACKEND_NOTIFICATION_KIND_INSTALL_DONE, _ ("Installing"), errored);
   run_aur_builds (data, aur_installs, BZ_BACKEND_NOTIFICATION_KIND_INSTALL_DONE, errored);
@@ -2100,6 +2701,7 @@ transaction_fiber (TransactionData *data)
   /* (after the system's, so they build against its new libraries) */
   run_aur_builds (data, aur_updates, BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE, errored);
   run_operation (data, removals, remove_args, BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE, _ ("Removing"), errored);
+  remove_appimages (data, appimages, errored);
 
   return dex_future_new_take_boxed (G_TYPE_HASH_TABLE, g_steal_pointer (&errored));
 }
@@ -2459,6 +3061,14 @@ bz_pacman_instance_dispose (GObject *object)
   g_mutex_clear (&self->notif_mutex);
   g_clear_pointer (&self->searched, g_hash_table_unref);
   g_mutex_clear (&self->search_mutex);
+  g_clear_handle_id (&self->appimage_scan, g_source_remove);
+  if (self->appimage_monitor != NULL)
+    {
+      g_signal_handlers_disconnect_by_data (self->appimage_monitor, self);
+      g_file_monitor_cancel (self->appimage_monitor);
+    }
+  g_clear_object (&self->appimage_monitor);
+  g_clear_pointer (&self->appimages, g_hash_table_unref);
 
   G_OBJECT_CLASS (bz_pacman_instance_parent_class)->dispose (object);
 }
@@ -2477,6 +3087,19 @@ bz_pacman_instance_init (BzPacmanInstance *self)
   g_mutex_init (&self->notif_mutex);
   self->searched = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
   g_mutex_init (&self->search_mutex);
+
+  self->appimages = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  {
+    g_autoptr (GPtrArray) files = list_appimages ();
+    g_autofree char *dir        = bz_appimage_dir ();
+    g_autoptr (GFile) apps      = g_file_new_for_path (dir);
+
+    for (guint i = 0; i < files->len; i++)
+      g_hash_table_add (self->appimages, g_strdup (g_ptr_array_index (files, i)));
+    self->appimage_monitor = g_file_monitor_directory (apps, G_FILE_MONITOR_WATCH_MOVES, NULL, NULL);
+    if (self->appimage_monitor != NULL)
+      g_signal_connect (self->appimage_monitor, "changed", G_CALLBACK (appimages_changed), self);
+  }
 }
 
 /* Whether this system's packages are pacman's */

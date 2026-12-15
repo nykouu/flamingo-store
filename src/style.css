@@ -970,10 +970,13 @@ curated-list-view list {
     background: var(--flag-gradient, var(--accent-bg-color));
 }
 
-/* Install, and beside it the source it installs from (Flamingo Store) */
+/* Install, and beside it the source it installs from (Flamingo Store): one
+ * pill, as GNOME's split buttons (a quick settings toggle's menu arrow): the
+ * arrow is the same button colour tinted darker, with no line between them */
 .install-split.has-sources .install-split-main button.pill {
     border-top-right-radius: 0;
     border-bottom-right-radius: 0;
+    box-shadow: none;
 }
 
 button.install-split-arrow-button,
@@ -985,6 +988,17 @@ button.install-split-arrow-button:checked {
     min-width: 34px;
     padding-left: 6px;
     padding-right: 10px;
+    margin-left: 0;
+    border: none;
+    box-shadow: none;
+    background-image: linear-gradient(alpha(black, 0.12), alpha(black, 0.12));
+}
+button.install-split-arrow-button:hover {
+    background-image: linear-gradient(alpha(black, 0.06), alpha(black, 0.06));
+}
+button.install-split-arrow-button:active,
+button.install-split-arrow-button:checked {
+    background-image: linear-gradient(alpha(black, 0.2), alpha(black, 0.2));
 }
 
 /* the review of an AUR package's build files (Flamingo Store) */

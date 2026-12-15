@@ -28,6 +28,9 @@ G_BEGIN_DECLS
  * REPOSITORY being "aur" for the Arch User Repository */
 #define BZ_PACMAN_UNIQUE_ID_SCOPE "PACMAN"
 #define BZ_PACMAN_AUR_REPO        "aur"
+/* An AppImage in ~/Applications (Flamingo Files installs them there): its
+ * file's name is the entry's; removing it deletes the file */
+#define BZ_PACMAN_APPIMAGE_REPO   "appimage"
 
 #define BZ_TYPE_PACMAN_ENTRY (bz_pacman_entry_get_type ())
 G_DECLARE_FINAL_TYPE (BzPacmanEntry, bz_pacman_entry, BZ, PACMAN_ENTRY, BzEntry)
@@ -56,6 +59,13 @@ bz_pacman_entry_get_version (BzPacmanEntry *self);
 
 gboolean
 bz_pacman_entry_is_aur (BzPacmanEntry *self);
+
+gboolean
+bz_pacman_entry_is_appimage (BzPacmanEntry *self);
+
+/* ~/Applications, where the AppImages are */
+char *
+bz_appimage_dir (void);
 
 /* Whether it is an app with a window: always for the catalogues' apps; for
  * a package of the AUR no catalogue knows, what its dependencies say */
