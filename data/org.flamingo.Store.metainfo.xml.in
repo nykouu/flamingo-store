@@ -36,6 +36,7 @@
     <name>nykouu</name>
   </developer>
 
+  <url type="homepage">https://github.com/nykouu/flamingo-store</url>
   <url type="vcs-browser">https://github.com/nykouu/flamingo-store</url>
 
   <translation type="gettext">flamingo-store</translation>
