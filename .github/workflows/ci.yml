@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build and run the tests on every push, on Arch (the store's pacman and AUR
+# side only works there). The packages are built by packages.yml.
+name: CI
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@v7
+      - name: Install build dependencies
+        run: packaging/arch/build.sh deps
+      - name: Build
+        run: |
+          packaging/meson-setup.sh build --prefix=/usr
+          meson compile -C build
+      - name: Tests
+        run: meson test -C build --print-errorlogs
+      - name: Versions agree
+        run: packaging/check-version.sh || echo "::warning::versions differ (fine between releases; bump-version.sh sets them)"

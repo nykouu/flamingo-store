@@ -3,14 +3,10 @@
   "runtime": "org.gnome.Platform",
   "runtime-version": "50",
   "sdk": "org.gnome.Sdk",
-  "command": "bazaar-daemon",
+  "command": "flamingo-store-daemon",
   "sdk-extensions": [
     "org.freedesktop.Sdk.Extension.llvm20"
   ],
-  "tags": [
-    "nightly"
-  ],
-  "desktop-file-name-suffix": " (Nightly)",
   "finish-args": [
     "--share=network",
     "--share=ipc",
@@ -43,18 +39,18 @@
   ],
   "modules": [
     {
-      "name": "bazaar",
+      "name": "flamingo-store",
       "buildsystem": "meson",
       "build-options": {
         "append-path": "/usr/lib/sdk/llvm20/bin",
         "prepend-ld-library-path": "/usr/lib/sdk/llvm20/lib"
       },
       "config-opts": [
-        "-Ddevelopment=true",
         "-Dsandboxed_libflatpak=true",
         "-Dhardcoded_main_config_path=/run/host/etc/bazaar/bazaar.yaml",
         "-Dhardcoded_content_config_path=/run/host/etc/bazaar/config.yaml",
-        "-Dhardcoded_blocklist_path=/run/host/etc/bazaar/blocklist.txt"
+        "-Dhardcoded_blocklist_path=/run/host/etc/bazaar/blocklist.txt",
+        "-Dflathub_login=enabled"
       ],
       "sources": [
         {
@@ -64,9 +60,9 @@
       ],
       "modules": [
         {
-          "name" : "libdex",
-          "buildsystem" : "meson",
-          "config-opts" : [
+          "name": "libdex",
+          "buildsystem": "meson",
+          "config-opts": [
             "--buildtype=debugoptimized",
             "-Ddocs=false",
             "-Dintrospection=enabled",
@@ -74,12 +70,12 @@
             "-Dtests=false",
             "-Dsysprof=false"
           ],
-          "sources" : [
+          "sources": [
             {
-              "type" : "git",
-              "url" : "https://gitlab.gnome.org/GNOME/libdex.git",
-              "commit" : "26d094f2d7a4561862cce3efa00bb5aa1e4b0720",
-              "tag" : "1.2.beta"
+              "type": "git",
+              "url": "https://gitlab.gnome.org/GNOME/libdex.git",
+              "commit": "26d094f2d7a4561862cce3efa00bb5aa1e4b0720",
+              "tag": "1.2.beta"
             }
           ]
         },

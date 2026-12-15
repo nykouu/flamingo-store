@@ -1,0 +1,9 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: flamingo-store
+Source: https://github.com/nykouu/flamingo-store
+
+Files: *
+Copyright: Bazaar's authors (https://github.com/bazaar-org/bazaar)
+           nykouu (Flamingo Store)
+License: GPL-3.0-or-later
+ On Debian systems the full text is in /usr/share/common-licenses/GPL-3.

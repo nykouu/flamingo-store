@@ -4,13 +4,19 @@ on:
   - cron: "0 0 * * *" # every day
   workflow_dispatch:
 
+# Opens a pull request when a module of the Flatpak manifest has a new
+# release. Flamingo Store's work is on the flamingo branch (Bazaar's was main).
+permissions:
+  contents: write
+  pull-requests: write
+
 jobs:
   flatpak-external-data-checker:
     runs-on: ubuntu-latest
 
     strategy:
       matrix:
-        branch: [ main ]
+        branch: [ flamingo ]
 
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

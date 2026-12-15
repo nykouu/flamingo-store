@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Fedora and openSUSE Tumbleweed. BuildRequires use pkgconfig(...) names,
+# which both provide. libdex is built from its wrap (git, so the build needs
+# the network) and linked in statically: see packaging/meson-setup.sh.
+Name:           flamingo-store
+Version:        0.9.5
+Release:        1%{?dist}
+Summary:        App store for Flatpak, pacman and the AUR
+License:        GPL-3.0-or-later
+URL:            https://github.com/nykouu/flamingo-store
+Source0:        %{name}-%{version}.tar.gz
+
+BuildRequires:  gcc
+BuildRequires:  meson
+BuildRequires:  git
+BuildRequires:  gettext
+BuildRequires:  blueprint-compiler >= 0.20
+BuildRequires:  desktop-file-utils
+BuildRequires:  /usr/bin/xmllint
+BuildRequires:  /usr/bin/appstreamcli
+BuildRequires:  pkgconfig(gtk4) >= 4.22.1
+BuildRequires:  pkgconfig(libadwaita-1) >= 1.8
+BuildRequires:  pkgconfig(flatpak)
+BuildRequires:  pkgconfig(appstream)
+BuildRequires:  pkgconfig(xmlb)
+BuildRequires:  pkgconfig(yaml-0.1)
+BuildRequires:  pkgconfig(libsoup-3.0)
+BuildRequires:  pkgconfig(json-glib-1.0)
+BuildRequires:  pkgconfig(glycin-2)
+BuildRequires:  pkgconfig(glycin-gtk4-2)
+BuildRequires:  pkgconfig(libsecret-1)
+BuildRequires:  pkgconfig(libproxy-1.0)
+BuildRequires:  pkgconfig(malcontent-0)
+BuildRequires:  pkgconfig(gtksourceview-5)
+BuildRequires:  pkgconfig(libsystemd)
+BuildRequires:  pkgconfig(md4c)
+BuildRequires:  pkgconfig(webkitgtk-6.0)
+
+Requires:       flatpak
+Requires:       hicolor-icon-theme
+Recommends:     polkit
+
+%description
+Flamingo Store is the app store of the Flamingo desktop, a fork of Bazaar:
+it browses and installs Flatpak apps from Flathub and other remotes, and on
+Arch Linux also the packages of pacman's repositories and the AUR.
+
+%prep
+%autosetup -n %{name}-%{version}
+
+%build
+export CFLAGS="%{optflags}"
+export LDFLAGS="%{?build_ldflags}"
+packaging/meson-setup.sh build --prefix=%{_prefix} --libdir=%{_libdir} --libexecdir=%{_libexecdir} \
+    --sysconfdir=%{_sysconfdir} --datadir=%{_datadir}
+meson compile -C build
+
+%install
+meson install -C build --no-rebuild --skip-subprojects --destdir %{buildroot}
+# libbge is the store's own library: its headers, .pc and .so link are for nobody else.
+rm -rf %{buildroot}%{_includedir} %{buildroot}%{_libdir}/pkgconfig %{buildroot}%{_libdir}/libbge.so
+%find_lang %{name}
+
+%check
+meson test -C build --no-rebuild --print-errorlogs
+%{buildroot}%{_bindir}/flamingo-store --version
+
+%files -f %{name}.lang
+%license COPYING
+%doc README.md
+%{_bindir}/flamingo-store
+%{_bindir}/flamingo-store-daemon
+%{_bindir}/flamingo-store-dl-worker
+%{_libdir}/libbge.so.*
+%{_datadir}/applications/org.flamingo.Store.desktop
+%{_datadir}/metainfo/org.flamingo.Store.metainfo.xml
+%{_datadir}/glib-2.0/schemas/org.flamingo.Store.gschema.xml
+%{_datadir}/dbus-1/services/org.flamingo.Store.SearchProvider.service
+%dir %{_datadir}/gnome-shell
+%dir %{_datadir}/gnome-shell/search-providers
+%{_datadir}/gnome-shell/search-providers/org.flamingo.Store.search-provider.ini
+%{_datadir}/icons/hicolor/scalable/apps/org.flamingo.Store.svg
+%{_datadir}/icons/hicolor/symbolic/apps/org.flamingo.Store-symbolic.svg
+%{_prefix}/lib/systemd/user/org.flamingo.Store.service
+
+%changelog
+* Mon Dec 14 2026 nykouu <nykouu@users.noreply.github.com> - 0.9.5-1
+- Packages for Fedora and openSUSE

@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Maintainer: nykouu <nykouu@users.noreply.github.com>
+pkgname=flamingo-store
+pkgver=0.9.5
+pkgrel=1
+pkgdesc="The app store of the Flamingo desktop: Flatpak, pacman and the AUR (a fork of Bazaar)"
+arch=('x86_64' 'aarch64')
+url="https://github.com/nykouu/flamingo-store"
+license=('GPL-3.0-or-later')
+depends=('gtk4>=4.22.1' 'libadwaita>=1.8' 'flatpak' 'appstream' 'libxmlb' 'libyaml' 'libsoup3' 'json-glib'
+         'glycin' 'glycin-gtk4' 'libsecret' 'libproxy' 'malcontent' 'gtksourceview5' 'systemd-libs' 'md4c'
+         'webkitgtk-6.0' 'polkit' 'hicolor-icon-theme')
+makedepends=('meson' 'blueprint-compiler' 'git' 'libxml2' 'appstream' 'desktop-file-utils')
+optdepends=('base-devel: building packages from the AUR'
+            'git: building packages from the AUR')
+options=('!lto' '!debug')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+_srcdir() {
+    # GitHub names the folder after the repository.
+    find "$srcdir" -mindepth 1 -maxdepth 1 -type d ! -name build | head -n1
+}
+
+build() {
+    "$(_srcdir)/packaging/meson-setup.sh" build --prefix=/usr
+    meson compile -C build
+}
+
+check() {
+    meson test -C build --print-errorlogs
+}
+
+package() {
+    meson install -C build --no-rebuild --skip-subprojects --destdir "$pkgdir"
+    # libbge is the store's own library: its headers and .pc are for nobody else.
+    rm -rf "$pkgdir/usr/include" "$pkgdir/usr/lib/pkgconfig"
+}

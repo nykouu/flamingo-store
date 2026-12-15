@@ -1,0 +1,25 @@
+Source: flamingo-store
+Section: admin
+Priority: optional
+Maintainer: nykouu <nykouu@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13),
+ meson, ninja-build, git, ca-certificates, pkgconf, gettext,
+ blueprint-compiler (>= 0.20), libxml2-utils, desktop-file-utils, appstream,
+ libglib2.0-dev-bin,
+ libgtk-4-dev (>= 4.22.1), libadwaita-1-dev (>= 1.8),
+ libflatpak-dev, libappstream-dev, libxmlb-dev, libyaml-dev, libsoup-3.0-dev,
+ libjson-glib-dev, libglycin-2-dev, libglycin-gtk4-2-dev, libsecret-1-dev,
+ libproxy-dev, libmalcontent-0-dev, libgtksourceview-5-dev, libsystemd-dev,
+ libmd4c-dev, libwebkitgtk-6.0-dev
+Standards-Version: 4.7.0
+Homepage: https://github.com/nykouu/flamingo-store
+Rules-Requires-Root: no
+
+Package: flamingo-store
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}, flatpak
+Recommends: polkitd
+Description: App store for Flatpak, pacman and the AUR
+ Flamingo Store is the app store of the Flamingo desktop, a fork of Bazaar:
+ it browses and installs Flatpak apps from Flathub and other remotes, and on
+ Arch Linux also the packages of pacman's repositories and the AUR.

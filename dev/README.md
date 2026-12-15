@@ -34,7 +34,7 @@ upstream project stays the `upstream` remote; this copy's work is on the
   supports no partial upgrade. **Not yet:** building from the AUR, which
   waits for the review of its PKGBUILD (it is refused with a message), and
   searching the AUR's packages of no app the catalogues know.
-- Still Bazaar's: the app icon, the README, the release notes.
+- Still Bazaar's: the app icon and the release notes.
 
 ## Trying it
 

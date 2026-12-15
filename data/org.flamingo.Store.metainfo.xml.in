@@ -36,7 +36,7 @@
     <name>nykouu</name>
   </developer>
 
-  <url type="vcs-browser">https://github.com/bazaar-org/bazaar</url>
+  <url type="vcs-browser">https://github.com/nykouu/flamingo-store</url>
 
   <translation type="gettext">flamingo-store</translation>
   <launchable type="desktop-id">org.flamingo.Store.desktop</launchable>

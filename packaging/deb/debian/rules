@@ -1,0 +1,20 @@
+#!/usr/bin/make -f
+# SPDX-License-Identifier: GPL-3.0-or-later
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+include /usr/share/dpkg/architecture.mk
+B = obj-$(DEB_HOST_GNU_TYPE)
+
+%:
+	dh $@ --buildsystem=meson
+
+# The same options as every other package (packaging/meson-setup.sh): libdex
+# from its wrap, linked in statically, so the build needs the network.
+override_dh_auto_configure:
+	packaging/meson-setup.sh $(B) --prefix=/usr --libdir=lib/$(DEB_HOST_MULTIARCH) \
+		--sysconfdir=/etc --localstatedir=/var
+
+override_dh_auto_install:
+	meson install -C $(B) --no-rebuild --skip-subprojects --destdir=$(CURDIR)/debian/flamingo-store
+	# libbge is the store's own library: its headers, .pc and .so link are for nobody else.
+	rm -rf debian/flamingo-store/usr/include debian/flamingo-store/usr/lib/$(DEB_HOST_MULTIARCH)/pkgconfig \
+		debian/flamingo-store/usr/lib/$(DEB_HOST_MULTIARCH)/libbge.so
