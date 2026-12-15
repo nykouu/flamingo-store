@@ -70,7 +70,7 @@ rm -rf %{buildroot}%{_includedir} %{buildroot}%{_libdir}/pkgconfig %{buildroot}%
 
 %check
 meson test -C build --no-rebuild --print-errorlogs
-%{buildroot}%{_bindir}/flamingo-store --version
+LD_LIBRARY_PATH=%{buildroot}%{_libdir} %{buildroot}%{_bindir}/flamingo-store --version
 
 %files -f %{name}.lang
 %license COPYING
