@@ -7,7 +7,7 @@
 #   flatpak   everything else (Debian 13, Ubuntu 24.04, Fedora 43…)
 # then installs each package on a fresh copy of the oldest and newest system
 # it is for and checks that it runs. release.yml calls this for a tag; run it
-# by hand from the Actions tab, or push a change to packaging/, to try a
+# by hand from the Actions tab, or push a change to packaging/ or the build, to try a
 # change without releasing. GTK 4.22 and libadwaita 1.8 are the floor, which
 # is why there is no Debian 13 or Fedora 43 package.
 name: Packages
@@ -20,6 +20,11 @@ on:
       - 'packaging/**'
       - 'build-aux/flatpak/**'
       - '.github/workflows/packages.yml'
+      # what the packages are made from: the build files and the data files
+      - 'meson.build'
+      - 'meson_options.txt'
+      - '**/meson.build'
+      - 'data/**'
 
 permissions:
   contents: read
