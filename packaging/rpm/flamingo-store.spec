@@ -66,6 +66,8 @@ meson compile -C build
 meson install -C build --no-rebuild --skip-subprojects --destdir %{buildroot}
 # libbge is the store's own library: its headers, .pc and .so link are for nobody else.
 rm -rf %{buildroot}%{_includedir} %{buildroot}%{_libdir}/pkgconfig %{buildroot}%{_libdir}/libbge.so
+# and bge-demo is its demo program.
+rm -f %{buildroot}%{_bindir}/bge-demo
 %find_lang %{name}
 
 %check

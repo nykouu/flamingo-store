@@ -33,6 +33,7 @@ check() {
 
 package() {
     meson install -C build --no-rebuild --skip-subprojects --destdir "$pkgdir"
-    # libbge is the store's own library: its headers and .pc are for nobody else.
-    rm -rf "$pkgdir/usr/include" "$pkgdir/usr/lib/pkgconfig"
+    # libbge is the store's own library: its headers and .pc are for nobody
+    # else, and bge-demo is its demo program.
+    rm -rf "$pkgdir/usr/include" "$pkgdir/usr/lib/pkgconfig" "$pkgdir/usr/bin/bge-demo"
 }
