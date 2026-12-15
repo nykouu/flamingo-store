@@ -72,6 +72,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.9.5" date="2026-12-15">
+      <url type="details">https://github.com/nykouu/flamingo-store/releases/tag/v0.9.5</url>
+      <description translate="no">
+        <p>The first Flamingo Store release: packages for Arch, Fedora, openSUSE, Debian and Ubuntu, and a Flatpak</p>
+      </description>
+    </release>
     <release version="0.9.4" date="2026-08-14">
       <url type="details">https://github.com/bazaar-org/bazaar/releases/tag/v0.9.4</url>
       <description translate="no">

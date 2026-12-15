@@ -93,5 +93,8 @@ LD_LIBRARY_PATH=%{buildroot}%{_libdir} %{buildroot}%{_bindir}/flamingo-store --v
 %{_prefix}/lib/systemd/user/org.flamingo.Store.service
 
 %changelog
+* Tue Dec 15 2026 nykouu <nykouu@users.noreply.github.com> - 0.9.5-1
+- The first Flamingo Store release: packages for Arch, Fedora, openSUSE, Debian and Ubuntu, and a Flatpak
+
 * Mon Dec 14 2026 nykouu <nykouu@users.noreply.github.com> - 0.9.5-1
 - Packages for Fedora and openSUSE
