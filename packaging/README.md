@@ -10,7 +10,7 @@ not:
 | Arch Linux and derivatives | `.pkg.tar.zst` | Arch; Arch |
 | Ubuntu 26.04+, Debian testing | `.deb` | Ubuntu 26.04; 26.04 and the newest Ubuntu |
 | Fedora 44+ | `.fc44.rpm` | Fedora 44; Fedora 44 and the newest Fedora |
-| openSUSE Tumbleweed | `.suse.rpm` | Tumbleweed; Tumbleweed |
+| openSUSE Tumbleweed | `.suse.rpm` (without parental controls: openSUSE has no libmalcontent) | Tumbleweed; Tumbleweed |
 | Debian 13, Ubuntu 24.04, Fedora 43, anything else with Flatpak | `.flatpak` (x86_64, and aarch64 while the repository is public) | GNOME 50 runtime |
 
 The pacman and AUR side only works where there is pacman (and pkexec); on

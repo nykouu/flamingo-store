@@ -33,6 +33,11 @@ option('flathub_login',
        value: 'auto',
        description: 'Signing in to Flathub (needs webkitgtk-6.0)')
 
+option('malcontent',
+       type: 'feature',
+       value: 'auto',
+       description: 'Parental controls (needs libmalcontent)')
+
 option('development',
         type: 'boolean',
         value: false,

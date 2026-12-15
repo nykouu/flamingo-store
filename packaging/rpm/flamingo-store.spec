@@ -16,6 +16,13 @@ BuildRequires:  git
 BuildRequires:  gettext
 BuildRequires:  blueprint-compiler
 BuildRequires:  python3-gobject
+%if 0%{?suse_version}
+BuildRequires:  python3-Babel
+%else
+BuildRequires:  python3-babel
+# Parental controls; openSUSE has no libmalcontent, so it builds without them
+BuildRequires:  pkgconfig(malcontent-0)
+%endif
 BuildRequires:  desktop-file-utils
 BuildRequires:  /usr/bin/xmllint
 BuildRequires:  /usr/bin/appstreamcli
@@ -31,7 +38,6 @@ BuildRequires:  pkgconfig(glycin-2)
 BuildRequires:  pkgconfig(glycin-gtk4-2)
 BuildRequires:  pkgconfig(libsecret-1)
 BuildRequires:  pkgconfig(libproxy-1.0)
-BuildRequires:  pkgconfig(malcontent-0)
 BuildRequires:  pkgconfig(gtksourceview-5)
 BuildRequires:  pkgconfig(libsystemd)
 BuildRequires:  pkgconfig(md4c)

@@ -4,7 +4,7 @@ Priority: optional
 Maintainer: nykouu <nykouu@users.noreply.github.com>
 Build-Depends: debhelper-compat (= 13),
  meson, ninja-build, git, ca-certificates, pkgconf, gettext,
- blueprint-compiler, python3-gi, libxml2-utils, desktop-file-utils, appstream,
+ blueprint-compiler, python3-gi, python3-babel, libxml2-utils, desktop-file-utils, appstream,
  libglib2.0-dev-bin,
  libgtk-4-dev (>= 4.22.1), libadwaita-1-dev (>= 1.8),
  libflatpak-dev, libappstream-dev, libxmlb-dev, libyaml-dev, libsoup-3.0-dev,

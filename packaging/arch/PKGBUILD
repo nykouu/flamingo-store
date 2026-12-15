@@ -10,7 +10,7 @@ license=('GPL-3.0-or-later')
 depends=('gtk4>=4.22.1' 'libadwaita>=1.8' 'flatpak' 'appstream' 'libxmlb' 'libyaml' 'libsoup3' 'json-glib'
          'glycin' 'glycin-gtk4' 'libsecret' 'libproxy' 'malcontent' 'gtksourceview5' 'systemd-libs' 'md4c'
          'webkitgtk-6.0' 'polkit' 'hicolor-icon-theme')
-makedepends=('meson' 'glib2-devel' 'blueprint-compiler' 'git' 'libxml2' 'appstream' 'desktop-file-utils')
+makedepends=('meson' 'glib2-devel' 'python-babel' 'blueprint-compiler' 'git' 'libxml2' 'appstream' 'desktop-file-utils')
 optdepends=('base-devel: building packages from the AUR'
             'git: building packages from the AUR')
 options=('!lto' '!debug')

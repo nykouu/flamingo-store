@@ -144,6 +144,12 @@ else
                             required: get_option('flathub_login'))
     config_h.set10('HAVE_FLATHUB_LOGIN', webkit_dep.found())
 
+    # Parental controls need libmalcontent, which openSUSE does not ship:
+    # without it the store builds without them (Flamingo Store)
+    malcontent_dep = dependency('malcontent-0', version: '>= 0.12.0',
+                                required: get_option('malcontent'))
+    config_h.set10('HAVE_MALCONTENT', malcontent_dep.found())
+
     configure_file(output: 'config.h', configuration: config_h)
     add_project_arguments(['-I' + meson.project_build_root()], language: 'c')
 

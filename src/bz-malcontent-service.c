@@ -20,6 +20,8 @@
 
 #include "config.h"
 
+#if HAVE_MALCONTENT
+
 #include <appstream.h>
 #include <libmalcontent/malcontent.h>
 #include <unistd.h>
@@ -225,3 +227,42 @@ on_filter_changed (MctManager *manager,
                                     on_filter_loaded,
                                     self);
 }
+
+#else /* HAVE_MALCONTENT */
+
+/* Built without libmalcontent (openSUSE ships none): no parental controls.
+ * bz_malcontent_service_new () gives NULL, which BzApplication already
+ * treats as "no filter". (Flamingo Store) */
+
+#include "bz-malcontent-service.h"
+
+struct _BzMalcontentService
+{
+  GObject parent_instance;
+};
+
+G_DEFINE_FINAL_TYPE (BzMalcontentService, bz_malcontent_service, G_TYPE_OBJECT)
+
+static void
+bz_malcontent_service_class_init (BzMalcontentServiceClass *klass)
+{
+}
+
+static void
+bz_malcontent_service_init (BzMalcontentService *self)
+{
+}
+
+BzMalcontentService *
+bz_malcontent_service_new (GDBusConnection *bus,
+                           BzStateInfo     *state)
+{
+  return NULL;
+}
+
+void
+bz_malcontent_service_start (BzMalcontentService *self)
+{
+}
+
+#endif /* HAVE_MALCONTENT */
