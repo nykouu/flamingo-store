@@ -109,6 +109,11 @@ jobs:
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
       options: --privileged
+      # (the image's GNOME SDK is updated in place, which on Docker's overlay
+      # failed with "Invalid cross-device link" and crashed flatpak-builder;
+      # a volume starts with the image's files and is an ordinary filesystem)
+      volumes:
+        - /var/lib/flatpak
     steps:
       - uses: actions/checkout@v7
         with:
