@@ -10,6 +10,9 @@
 # by hand from the Actions tab, or push a change to packaging/ or the build, to try a
 # change without releasing. GTK 4.22 and libadwaita 1.8 are the floor, which
 # is why there is no Debian 13 or Fedora 43 package.
+# The systems' images come from their own registries (Ubuntu's official ones
+# from Amazon's mirror), not Docker Hub, which refused GitHub's runners on
+# 2026-12-16 and held up a release of Flamingo Files.
 name: Packages
 on:
   workflow_call:
@@ -51,7 +54,7 @@ jobs:
 
   arch:
     runs-on: ubuntu-latest
-    container: archlinux:latest
+    container: ghcr.io/archlinux/archlinux:latest
     steps:
       - run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@v7
@@ -64,7 +67,7 @@ jobs:
 
   deb:
     runs-on: ubuntu-latest
-    container: ubuntu:26.04
+    container: public.ecr.aws/docker/library/ubuntu:26.04
     steps:
       - run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v7
@@ -82,8 +85,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: fedora, image: 'fedora:44' }
-          - { name: opensuse, image: 'opensuse/tumbleweed' }
+          - { name: fedora, image: 'registry.fedoraproject.org/fedora:44' }
+          - { name: opensuse, image: 'registry.opensuse.org/opensuse/tumbleweed:latest' }
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
     steps:
@@ -145,12 +148,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { artifact: arch, image: 'archlinux:latest' }
-          - { artifact: deb, image: 'ubuntu:26.04' }
-          - { artifact: deb, image: 'ubuntu:rolling' }
-          - { artifact: fedora, image: 'fedora:44' }
-          - { artifact: fedora, image: 'fedora:latest' }
-          - { artifact: opensuse, image: 'opensuse/tumbleweed' }
+          - { artifact: arch, image: 'ghcr.io/archlinux/archlinux:latest' }
+          - { artifact: deb, image: 'public.ecr.aws/docker/library/ubuntu:26.04' }
+          - { artifact: deb, image: 'public.ecr.aws/docker/library/ubuntu:rolling' }
+          - { artifact: fedora, image: 'registry.fedoraproject.org/fedora:44' }
+          - { artifact: fedora, image: 'registry.fedoraproject.org/fedora:latest' }
+          - { artifact: opensuse, image: 'registry.opensuse.org/opensuse/tumbleweed:latest' }
     name: install (${{ matrix.image }})
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}

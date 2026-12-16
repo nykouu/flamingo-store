@@ -13,7 +13,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    container: archlinux:latest
+    container: ghcr.io/archlinux/archlinux:latest
     steps:
       - run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@v7
