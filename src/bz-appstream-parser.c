@@ -99,9 +99,11 @@ proxy_screenshot_url (const char *url, gboolean high_quality)
       if (*p == '/') *p = '_';
     }
 
+  /* WebP, not AVIF: glycin reads AVIF only where libheif is installed, which
+     Arch leaves optional, and no screenshot showed there. */
   return g_strdup_printf (
       "https://imgproxy.flathub.org/insecure/%s/%s",
-      high_quality ? "q:90/f:avif" : "dpr:1/f:avif/rs:fill-down",
+      high_quality ? "q:90/f:webp" : "dpr:1/f:webp/rs:fill-down",
       encoded_url);
 }
 
