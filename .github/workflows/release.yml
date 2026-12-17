@@ -39,9 +39,16 @@ jobs:
           v="${GITHUB_REF_NAME#v}"
           # Notes: docs/releases/<version>.md if written, otherwise the
           # newest release's text from the AppStream file.
-          if [ -f "docs/releases/$v.md" ]; then
-            gh release create "$GITHUB_REF_NAME" dist/* --title "Flamingo Store $v" --notes-file "docs/releases/$v.md"
+          notes="docs/releases/$v.md"
+          if [ ! -f "$notes" ]; then
+            notes="$RUNNER_TEMP/notes.md"
+            sed -n '/<release version="'"$v"'"/,/<\/release>/p' data/org.flamingo.Store.metainfo.xml.in | sed -n 's/.*<p>\(.*\)<\/p>.*/\1/p' > "$notes"
+            [ -s "$notes" ] || echo "Flamingo Store $v" > "$notes"
+          fi
+          # (made already when the tag was: GitHub's release page makes both)
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "Flamingo Store $v" --notes-file "$notes"
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
           else
-            notes=$(sed -n '/<release version="'"$v"'"/,/<\/release>/p' data/org.flamingo.Store.metainfo.xml.in | sed -n 's/.*<p>\(.*\)<\/p>.*/\1/p')
-            gh release create "$GITHUB_REF_NAME" dist/* --title "Flamingo Store $v" --notes "${notes:-Flamingo Store $v}"
+            gh release create "$GITHUB_REF_NAME" dist/* --title "Flamingo Store $v" --notes-file "$notes"
           fi
