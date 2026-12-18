@@ -18,8 +18,9 @@ Rules-Requires-Root: no
 Package: flamingo-store
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}, flatpak
-Recommends: polkitd
-Description: App store for Flatpak, pacman and the AUR
+Recommends: polkitd, appstream
+Description: App store for Flatpak and the system's packages
  Flamingo Store is the app store of the Flamingo desktop, a fork of Bazaar:
- it browses and installs Flatpak apps from Flathub and other remotes, and on
- Arch Linux also the packages of pacman's repositories and the AUR.
+ it browses and installs Flatpak apps from Flathub and other remotes, and
+ the apps of the system's own repositories (APT's here; pacman's and the AUR
+ on Arch Linux, DNF's on Fedora, Zypper's on openSUSE).

@@ -34,6 +34,17 @@ upstream project stays the `upstream` remote; this copy's work is on the
   supports no partial upgrade. **Not yet:** building from the AUR, which
   waits for the review of its PKGBUILD (it is refused with a message), and
   searching the AUR's packages of no app the catalogues know.
+- **APT, DNF and Zypper** the same way on Debian and Ubuntu, Fedora and
+  openSUSE (the same files: `package_manager()` picks the one the system
+  has). Their repositories' packages from `apt list`, `dnf repoquery` and
+  `zypper search`, from the metadata the system already has (nothing
+  fetched again); installed ones from dpkg and rpm; updates from what each
+  says is upgradable. Installing, updating and removing run `apt-get`
+  (debconf asking nothing, changed configuration files kept), `dnf` or
+  `zypper` through pkexec, their progress read from what they print
+  (APT's status lines). Unlike pacman, updating a package updates only it,
+  and the AUR and its builds are Arch's alone. The repository's name shows
+  as "APT (noble-updates)", "DNF (fedora)", "Zypper (Main Repository)".
 - Still Bazaar's: the app icon and the release notes.
 
 ## Trying it

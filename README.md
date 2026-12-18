@@ -6,8 +6,9 @@
 
 **The app store of the [Flamingo](https://github.com/nykouu/flamingo) desktop.**<br>
 A fork of [Bazaar](https://github.com/bazaar-org/bazaar): Flatpak apps from
-Flathub and other remotes and, on Arch Linux, the packages of pacman's
-repositories and the AUR.
+Flathub and other remotes, and the apps your system's own repositories
+package: pacman's and the AUR on Arch Linux, APT's on Debian and Ubuntu,
+DNF's on Fedora and Zypper's on openSUSE.
 
 </div>
 

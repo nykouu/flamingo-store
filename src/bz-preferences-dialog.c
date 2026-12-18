@@ -24,6 +24,7 @@
 #include <glib/gi18n.h>
 #include <libdex.h>
 
+#include "bz-pacman-instance.h"
 #include "env.h"
 #include "template-callbacks.h"
 #include "util.h"
@@ -211,6 +212,8 @@ bind_settings (BzPreferencesDialog *self)
   g_settings_bind (self->settings, "aur-apps-only",
                    self->aur_apps_only_switch, "active",
                    G_SETTINGS_BIND_DEFAULT);
+  /* (the AUR is Arch's alone) */
+  gtk_widget_set_visible (GTK_WIDGET (self->aur_apps_only_switch), bz_pacman_instance_has_aur ());
 
   g_settings_bind (self->settings, "hide-eol",
                    self->hide_eol_switch, "active",

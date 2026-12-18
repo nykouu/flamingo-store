@@ -19,7 +19,14 @@
  */
 
 /*
- * pacman's packages as a backend, beside Flatpak's (BzMultiBackend):
+ * The system's packages as a backend, beside Flatpak's (BzMultiBackend):
+ * pacman's on Arch, and, on the other systems Flamingo supports, APT's
+ * (Debian, Ubuntu), DNF's (Fedora) and Zypper's (openSUSE): their
+ * repositories' apps, matched to the distribution's AppStream catalogue the
+ * same way, installed, updated and removed through pkexec. The AUR is
+ * Arch's alone. Names and the rest below speak of pacman's, the first.
+ *
+ * pacman's:
  *
  * - The apps of pacman's repositories: each app of the distribution's
  *   AppStream catalogue (archlinux-appstream-data) whose package a
@@ -130,6 +137,53 @@ BZ_DEFINE_DATA (
     BZ_RELEASE_DATA (updates, g_ptr_array_unref);
     BZ_RELEASE_DATA (removals, g_ptr_array_unref);
     BZ_RELEASE_DATA (channel, dex_unref))
+
+/* ------------------------------------------------------------------ */
+/* the system's package manager */
+
+typedef enum
+{
+  PM_NONE,
+  PM_PACMAN,
+  PM_APT,
+  PM_DNF,
+  PM_ZYPPER,
+} PackageManager;
+
+/* Which one this system has (pacman first: an Arch system can have dpkg's
+ * tools for building), with pkexec to run it as root */
+static PackageManager
+package_manager (void)
+{
+  static gsize once = 0;
+  static PackageManager pm = PM_NONE;
+
+  if (g_once_init_enter (&once))
+    {
+      g_autofree char *pkexec = g_find_program_in_path ("pkexec");
+      const struct { const char *prog; PackageManager pm; } found[] = {
+        { "pacman", PM_PACMAN },
+        { "apt-get", PM_APT },
+        { "dnf", PM_DNF },
+        { "zypper", PM_ZYPPER },
+      };
+
+      for (guint i = 0; pkexec != NULL && i < G_N_ELEMENTS (found); i++)
+        {
+          g_autofree char *path = g_find_program_in_path (found[i].prog);
+
+          /* (APT's needs dpkg's; DNF's and Zypper's rpm's) */
+          if (path != NULL &&
+              (found[i].pm != PM_APT || g_file_test ("/var/lib/dpkg/status", G_FILE_TEST_EXISTS)))
+            {
+              pm = found[i].pm;
+              break;
+            }
+        }
+      g_once_init_leave (&once, 1);
+    }
+  return pm;
+}
 
 /* ------------------------------------------------------------------ */
 /* commands */
@@ -251,9 +305,10 @@ run_command_lines (const char *const *argv,
 
 typedef struct
 {
-  char *repo;
-  char *version;
-  char *installed_version; /* (nullable) */
+  char    *repo;
+  char    *version;
+  char    *installed_version; /* (nullable) */
+  gboolean upgradable;        /* a newer version than the installed one */
 } SyncPackage;
 
 static void
@@ -265,8 +320,259 @@ sync_package_free (SyncPackage *pkg)
   g_free (pkg);
 }
 
+static GHashTable *read_local_packages (gboolean      foreign_only,
+                                        GCancellable *cancellable,
+                                        GError      **error);
+
+/* this machine's architecture as dpkg or rpm name it (an amd64 system's
+ * i386 packages, an x86_64 one's i686, are others' too) */
+static const char *
+native_arch (void)
+{
+  static gsize once = 0;
+  static char *arch = NULL;
+
+  if (g_once_init_enter (&once))
+    {
+      const char *dpkg[] = { "dpkg", "--print-architecture", NULL };
+      const char *rpm[]  = { "rpm", "--eval", "%{_arch}", NULL };
+      g_autofree char *out = NULL;
+
+      if (run_command (package_manager () == PM_APT ? dpkg : rpm, &out, NULL, NULL))
+        arch = g_strdup (g_strstrip (out));
+      g_once_init_leave (&once, 1);
+    }
+  return arch;
+}
+
+static gboolean
+other_arch (const char *arch)
+{
+  const char *native = native_arch ();
+
+  return arch != NULL && native != NULL &&
+         g_strcmp0 (arch, native) != 0 &&
+         g_strcmp0 (arch, "all") != 0 && g_strcmp0 (arch, "noarch") != 0;
+}
+
+static void
+sync_add (GHashTable *result,
+          const char *name,
+          const char *repo,
+          const char *version,
+          const char *installed,
+          gboolean    upgradable)
+{
+  SyncPackage *pkg = NULL;
+
+  if (g_hash_table_contains (result, name))
+    return;
+  pkg                    = g_new0 (SyncPackage, 1);
+  pkg->repo              = g_strdup (repo);
+  pkg->version           = g_strdup (version);
+  pkg->installed_version = g_strdup (installed);
+  pkg->upgradable        = upgradable;
+  g_hash_table_insert (result, g_strdup (name), pkg);
+}
+
+/* APT's: apt list, "name/suite[,suite…] version arch [installed…]" (its
+ * first suite the package's repository; "now" alone: installed from none) */
+static GHashTable *
+read_apt_packages (GCancellable *cancellable,
+                   GError      **error)
+{
+  const char *argv[]            = { "apt", "list", NULL };
+  g_autofree char *output       = NULL;
+  g_auto (GStrv) lines          = NULL;
+  g_autoptr (GHashTable) result = NULL;
+
+  if (!run_command (argv, &output, cancellable, error))
+    return NULL;
+  result = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) sync_package_free);
+  lines  = g_strsplit (output, "\n", -1);
+  for (guint i = 0; lines[i] != NULL; i++)
+    {
+      g_auto (GStrv) parts  = g_strsplit (lines[i], " ", 4);
+      g_auto (GStrv) where  = NULL;
+      g_autofree char *repo = NULL;
+      const char *state     = NULL;
+      const char *installed = NULL;
+      const char *version   = NULL;
+      g_autofree char *from = NULL;
+      gboolean upgradable   = FALSE;
+
+      if (g_strv_length (parts) < 3 || strchr (parts[0], '/') == NULL || other_arch (parts[2]))
+        continue;
+      where   = g_strsplit (parts[0], "/", 2);
+      repo    = g_strndup (where[1], strcspn (where[1], ","));
+      version = parts[1];
+      state   = parts[3];
+      if (g_strcmp0 (repo, "now") == 0)
+        continue;
+      if (state != NULL && strstr (state, "upgradable from: ") != NULL)
+        {
+          /* (apt 2+: the version shown is the new one) */
+          from       = g_strndup (strstr (state, "upgradable from: ") + strlen ("upgradable from: "),
+                                  strcspn (strstr (state, "upgradable from: ") + strlen ("upgradable from: "), "],"));
+          installed  = from;
+          upgradable = TRUE;
+        }
+      else if (state != NULL && strstr (state, "upgradable to: ") != NULL)
+        {
+          /* (older apt: the version shown is the installed one) */
+          from       = g_strndup (strstr (state, "upgradable to: ") + strlen ("upgradable to: "),
+                                  strcspn (strstr (state, "upgradable to: ") + strlen ("upgradable to: "), "],"));
+          installed  = version;
+          version    = from;
+          upgradable = TRUE;
+        }
+      else if (state != NULL && g_str_has_prefix (state, "[installed"))
+        installed = version;
+      sync_add (result, where[0], repo, version, installed, upgradable);
+    }
+  return g_steal_pointer (&result);
+}
+
+/* DNF's: its repositories' newest versions (from the metadata it already
+ * has, not fetched again), the installed ones (rpm) and those with an
+ * update */
+static GHashTable *
+read_dnf_packages (GCancellable *cancellable,
+                   GError      **error)
+{
+  const char *avail[]           = { "dnf", "repoquery", "--quiet", "--available", "--latest-limit=1",
+                                    "--setopt=metadata_expire=never",
+                                    "--queryformat=%{name} %{repoid} %{evr} %{arch}\n", NULL };
+  const char *upgrades[]        = { "dnf", "repoquery", "--quiet", "--upgrades", "--latest-limit=1",
+                                    "--setopt=metadata_expire=never", "--queryformat=%{name}\n", NULL };
+  g_autofree char *output       = NULL;
+  g_autofree char *up_output    = NULL;
+  g_auto (GStrv) lines          = NULL;
+  g_autoptr (GHashTable) result = NULL;
+  g_autoptr (GHashTable) local  = NULL;
+  g_autoptr (GHashTable) up     = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+
+  if (!run_command (avail, &output, cancellable, error))
+    return NULL;
+  local = read_local_packages (FALSE, cancellable, error);
+  if (local == NULL)
+    return NULL;
+  if (run_command (upgrades, &up_output, cancellable, NULL))
+    {
+      g_auto (GStrv) names = g_strsplit (up_output, "\n", -1);
+
+      for (guint i = 0; names[i] != NULL; i++)
+        if (*g_strstrip (names[i]) != '\0')
+          g_hash_table_add (up, g_strdup (names[i]));
+    }
+
+  result = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) sync_package_free);
+  lines  = g_strsplit (output, "\n", -1);
+  for (guint i = 0; lines[i] != NULL; i++)
+    {
+      g_auto (GStrv) parts = g_strsplit (g_strstrip (lines[i]), " ", 4);
+
+      if (g_strv_length (parts) < 4 || other_arch (parts[3]))
+        continue;
+      sync_add (result, parts[0], parts[1], parts[2], g_hash_table_lookup (local, parts[0]),
+                g_hash_table_contains (up, parts[0]));
+    }
+  return g_steal_pointer (&result);
+}
+
+/* An attribute's value in one of zypper's XML lines (unescaped) */
+static char *
+xml_attr (const char *line,
+          const char *name)
+{
+  g_autofree char *key = g_strdup_printf (" %s=\"", name);
+  const char      *at  = strstr (line, key);
+  const char      *end = NULL;
+  g_autofree char *raw = NULL;
+  GString         *out = NULL;
+
+  if (at == NULL)
+    return NULL;
+  at += strlen (key);
+  end = strchr (at, '"');
+  if (end == NULL)
+    return NULL;
+  raw = g_strndup (at, end - at);
+  out = g_string_new (raw);
+  g_string_replace (out, "&lt;", "<", 0);
+  g_string_replace (out, "&gt;", ">", 0);
+  g_string_replace (out, "&quot;", "\"", 0);
+  g_string_replace (out, "&apos;", "'", 0);
+  g_string_replace (out, "&amp;", "&", 0);
+  return g_string_free (out, FALSE);
+}
+
+/* Zypper's: zypper search, every package of each repository (by the
+ * repository's name) and the installed ones, from the metadata it already
+ * has; and its list of updates */
+static GHashTable *
+read_zypper_packages (GCancellable *cancellable,
+                      GError      **error)
+{
+  const char *search[]          = { "zypper", "--non-interactive", "--no-refresh", "--xmlout",
+                                    "search", "--details", "--type", "package", NULL };
+  const char *updates[]         = { "zypper", "--non-interactive", "--no-refresh", "--xmlout",
+                                    "list-updates", "--type", "package", NULL };
+  g_autofree char *output       = NULL;
+  g_autofree char *up_output    = NULL;
+  g_auto (GStrv) lines          = NULL;
+  g_autoptr (GHashTable) result = NULL;
+  g_autoptr (GHashTable) local  = NULL;
+  g_autoptr (GHashTable) up     = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+
+  if (!run_command (search, &output, cancellable, error))
+    return NULL;
+  local = read_local_packages (FALSE, cancellable, error);
+  if (local == NULL)
+    return NULL;
+  if (run_command (updates, &up_output, cancellable, NULL))
+    {
+      g_auto (GStrv) ul = g_strsplit (up_output, "\n", -1);
+
+      for (guint i = 0; ul[i] != NULL; i++)
+        {
+          g_autofree char *name = strstr (ul[i], "<update ") != NULL ? xml_attr (ul[i], "name") : NULL;
+
+          if (name != NULL)
+            g_hash_table_add (up, g_steal_pointer (&name));
+        }
+    }
+
+  result = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) sync_package_free);
+  lines  = g_strsplit (output, "\n", -1);
+  for (guint i = 0; lines[i] != NULL; i++)
+    {
+      g_autofree char *name    = NULL;
+      g_autofree char *edition = NULL;
+      g_autofree char *repo    = NULL;
+      g_autofree char *arch    = NULL;
+      g_autofree char *status  = NULL;
+
+      if (strstr (lines[i], "<solvable ") == NULL)
+        continue;
+      name    = xml_attr (lines[i], "name");
+      edition = xml_attr (lines[i], "edition");
+      repo    = xml_attr (lines[i], "repository");
+      arch    = xml_attr (lines[i], "arch");
+      status  = xml_attr (lines[i], "status");
+      /* (the installed copy is listed as of "(System Packages)") */
+      if (name == NULL || edition == NULL || repo == NULL || *repo == '\0' || *repo == '(' ||
+          other_arch (arch))
+        continue;
+      sync_add (result, name, repo, edition, g_hash_table_lookup (local, name),
+                g_hash_table_contains (up, name));
+    }
+  return g_steal_pointer (&result);
+}
+
 /* The repositories' packages, pacman -Sl: name to (SyncPackage), the first
- * repository having one being the one pacman installs it from */
+ * repository having one being the one pacman installs it from (APT's,
+ * DNF's and Zypper's above) */
 static GHashTable *
 read_sync_packages (GCancellable *cancellable,
                     GError      **error)
@@ -275,6 +581,18 @@ read_sync_packages (GCancellable *cancellable,
   g_autofree char *output       = NULL;
   g_auto (GStrv) lines          = NULL;
   g_autoptr (GHashTable) result = NULL;
+
+  switch (package_manager ())
+    {
+    case PM_APT:
+      return read_apt_packages (cancellable, error);
+    case PM_DNF:
+      return read_dnf_packages (cancellable, error);
+    case PM_ZYPPER:
+      return read_zypper_packages (cancellable, error);
+    default:
+      break;
+    }
 
   if (!run_command (argv, &output, cancellable, error))
     return NULL;
@@ -301,26 +619,51 @@ read_sync_packages (GCancellable *cancellable,
           else
             pkg->installed_version = g_strdup (parts[2]);
         }
+      pkg->upgradable = pkg->installed_version != NULL && g_strcmp0 (pkg->installed_version, pkg->version) != 0;
       g_hash_table_insert (result, g_strdup (parts[1]), pkg);
     }
 
   return g_steal_pointer (&result);
 }
 
-/* The installed packages, pacman -Q (or -Qm, those of no repository):
- * name to version */
+/* The installed packages, pacman -Q (or -Qm, those of no repository: the
+ * AUR's, none elsewhere): name to version (dpkg's, rpm's elsewhere) */
 static GHashTable *
 read_local_packages (gboolean      foreign_only,
                      GCancellable *cancellable,
                      GError      **error)
 {
   const char *argv[]            = { "pacman", foreign_only ? "-Qm" : "-Q", NULL };
+  const char *dpkg[]            = { "dpkg-query", "--show", "--showformat=${Package} ${Version} ${Architecture} ${db:Status-Abbrev}\n", NULL };
+  const char *rpm[]             = { "rpm", "--query", "--all",
+                                    "--queryformat=%{NAME} %|EPOCH?{%{EPOCH}:}|%{VERSION}-%{RELEASE} %{ARCH}\n", NULL };
   g_autofree char *output       = NULL;
   g_auto (GStrv) lines          = NULL;
   g_autoptr (GHashTable) result = NULL;
   g_autoptr (GError) local_error = NULL;
+  PackageManager pm             = package_manager ();
 
   result = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+
+  if (pm != PM_PACMAN && pm != PM_NONE)
+    {
+      if (foreign_only)
+        return g_steal_pointer (&result);
+      if (!run_command (pm == PM_APT ? dpkg : rpm, &output, cancellable, error))
+        return NULL;
+      lines = g_strsplit (output, "\n", -1);
+      for (guint i = 0; lines[i] != NULL; i++)
+        {
+          /* (name version arch, and dpkg's state: "ii" installed) */
+          g_auto (GStrv) parts = g_strsplit (g_strstrip (lines[i]), " ", 4);
+
+          if (g_strv_length (parts) < 3 || other_arch (parts[2]) ||
+              (pm == PM_APT && (parts[3] == NULL || !g_str_has_prefix (parts[3], "ii"))))
+            continue;
+          g_hash_table_replace (result, g_strdup (parts[0]), g_strdup (parts[1]));
+        }
+      return g_steal_pointer (&result);
+    }
 
   /* (pacman -Qm with none says so with a failure) */
   if (!run_command (argv, &output, cancellable, &local_error))
@@ -737,6 +1080,10 @@ aur_meta_load (GCancellable *cancellable)
   GStatBuf st                    = { 0 };
   gboolean exists                = FALSE;
 
+  /* (Arch's alone) */
+  if (package_manager () != PM_PACMAN)
+    return NULL;
+
   /* (a search and the refresh can want it at once: one fetches it) */
   g_mutex_lock (&download_mutex);
   exists = g_stat (filename, &st) == 0;
@@ -932,9 +1279,18 @@ icon_dir_for (AsComponent *cpt)
   if (origin == NULL)
     return g_strdup ("/usr/share/swcatalog/icons");
 
-  dir = g_build_filename ("/usr/share/swcatalog/icons", origin, NULL);
-  if (g_file_test (dir, G_FILE_TEST_IS_DIR))
-    return g_steal_pointer (&dir);
+  /* (APT keeps the catalogue it fetched, and its icons, in /var/lib; the
+   * older name of the folder is app-info) */
+  for (const char *const *base = (const char *const[]) { "/usr/share/swcatalog/icons", "/var/lib/swcatalog/icons",
+                                                          "/var/cache/swcatalog/icons", "/usr/share/app-info/icons",
+                                                          "/var/lib/app-info/icons", "/var/cache/app-info/icons", NULL };
+       *base != NULL; base++)
+    {
+      g_free (dir);
+      dir = g_build_filename (*base, origin, NULL);
+      if (g_file_test (dir, G_FILE_TEST_IS_DIR))
+        return g_steal_pointer (&dir);
+    }
 
   g_free (dir);
   dir = g_build_filename ("/var/lib/flatpak/appstream", origin,
@@ -1023,6 +1379,23 @@ installed_files (const char *name,
   g_auto (GStrv) lines      = NULL;
   GPtrArray       *files    = NULL;
   gboolean         in_files = FALSE;
+
+  /* (dpkg's and rpm's lists: whole paths, one a line) */
+  if (package_manager () != PM_PACMAN)
+    {
+      const char *dpkg[] = { "dpkg-query", "--listfiles", name, NULL };
+      const char *rpm[]  = { "rpm", "--query", "--list", name, NULL };
+
+      if (!run_command (package_manager () == PM_APT ? dpkg : rpm, &contents, NULL, NULL))
+        return NULL;
+      files = g_ptr_array_new_with_free_func (g_free);
+      lines = g_strsplit (contents, "\n", -1);
+      for (guint i = 0; lines[i] != NULL; i++)
+        /* (relative, as pacman's are) */
+        if (lines[i][0] == '/' && lines[i][1] != '\0' && !g_file_test (lines[i], G_FILE_TEST_IS_DIR))
+          g_ptr_array_add (files, g_strdup (lines[i] + 1));
+      return files;
+    }
 
   if (!g_file_get_contents (path, &contents, NULL, NULL))
     return NULL;
@@ -1926,8 +2299,7 @@ retrieve_update_ids_fiber (TaskData *data)
 
       g_autofree char *unique_id = NULL;
 
-      if (pkg->installed_version == NULL ||
-          g_strcmp0 (pkg->installed_version, pkg->version) == 0)
+      if (!pkg->upgradable || pkg->installed_version == NULL)
         continue;
       unique_id = bz_pacman_format_unique (pkg->repo, key);
       if (g_hash_table_contains (apps, unique_id))
@@ -1999,6 +2371,54 @@ list_repositories_fiber (TaskData *data)
   g_autoptr (GListStore) repos   = NULL;
 
   repos = g_list_store_new (BZ_TYPE_REPOSITORY);
+
+  /* (the others': the repositories their packages are of) */
+  if (package_manager () != PM_PACMAN)
+    {
+      g_autoptr (GHashTable) sync = read_sync_packages (data->cancellable, &local_error);
+      g_autoptr (GHashTable) seen = g_hash_table_new (g_str_hash, g_str_equal);
+      g_autoptr (GPtrArray) sorted = g_ptr_array_new ();
+      GHashTableIter iter;
+      gpointer       value = NULL;
+
+      if (sync == NULL)
+        return dex_future_new_for_error (g_steal_pointer (&local_error));
+      g_hash_table_iter_init (&iter, sync);
+      while (g_hash_table_iter_next (&iter, NULL, &value))
+        if (g_hash_table_add (seen, ((SyncPackage *) value)->repo))
+          g_ptr_array_add (sorted, ((SyncPackage *) value)->repo);
+      g_ptr_array_sort_values (sorted, (GCompareFunc) g_strcmp0);
+      for (guint i = 0; i < sorted->len; i++)
+        {
+          const char *name              = g_ptr_array_index (sorted, i);
+          g_autoptr (BzRepository) repo = NULL;
+          g_autofree char *title        = NULL;
+
+          switch (package_manager ())
+            {
+            case PM_APT:
+              /* Translators: a repository of APT's (Debian, Ubuntu), e.g. "APT (noble-updates)" */
+              title = g_strdup_printf (_ ("APT (%s)"), name);
+              break;
+            case PM_DNF:
+              /* Translators: a repository of DNF's (Fedora), e.g. "DNF (fedora)" */
+              title = g_strdup_printf (_ ("DNF (%s)"), name);
+              break;
+            default:
+              /* Translators: a repository of Zypper's (openSUSE), e.g. "Zypper (Main Repository (OSS))" */
+              title = g_strdup_printf (_ ("Zypper (%s)"), name);
+              break;
+            }
+          repo = g_object_new (BZ_TYPE_REPOSITORY,
+                               "name", name,
+                               "title", title,
+                               "is-user", FALSE,
+                               NULL);
+          g_list_store_append (repos, repo);
+        }
+      return dex_future_new_take_object (g_steal_pointer (&repos));
+    }
+
   if (!run_command (argv, &output, data->cancellable, &local_error))
     return dex_future_new_for_error (g_steal_pointer (&local_error));
 
@@ -2135,6 +2555,77 @@ pacman_line (const char *line,
     progress_tell (pr, 0.94);
 }
 
+/* APT's status lines (-o APT::Status-Fd=1): "dlstatus:N:PERCENT:…" while
+ * it fetches, "pmstatus:PACKAGE:PERCENT:…" while dpkg works */
+static void
+apt_line (const char *line,
+          gpointer    user_data)
+{
+  Progress *pr = user_data;
+  g_auto (GStrv) f = g_strsplit (line, ":", 4);
+
+  if (g_strv_length (f) < 3)
+    return;
+  if (g_strcmp0 (f[0], "dlstatus") == 0)
+    progress_tell (pr, 0.03 + 0.42 * g_ascii_strtod (f[2], NULL) / 100.0);
+  else if (g_strcmp0 (f[0], "pmstatus") == 0)
+    progress_tell (pr, 0.5 + 0.45 * g_ascii_strtod (f[2], NULL) / 100.0);
+}
+
+/* "[N/M]" or "(N/M)" in a line: N / M, or -1 */
+static double
+step_of (const char *line,
+         char        open)
+{
+  const char *at = strchr (line, open);
+  char       *end = NULL;
+  guint64     n   = 0;
+  guint64     m   = 0;
+
+  if (at == NULL)
+    return -1;
+  n = g_ascii_strtoull (at + 1, &end, 10);
+  if (end == NULL || *end != '/')
+    return -1;
+  m = g_ascii_strtoull (end + 1, NULL, 10);
+  return m > 0 ? (double) MIN (n, m) / m : -1;
+}
+
+/* DNF's: "[N/M] name… 100% |" as it fetches, then, after "Running
+ * transaction", "[N/M] Installing name…" */
+static void
+dnf_line (const char *line,
+          gpointer    user_data)
+{
+  Progress *pr = user_data;
+  double    s  = 0;
+
+  if (strstr (line, "Running transaction") != NULL || strstr (line, "Transaction check") != NULL)
+    {
+      pr->done = 1;
+      progress_tell (pr, 0.5);
+      return;
+    }
+  if ((s = step_of (line, '[')) < 0)
+    return;
+  progress_tell (pr, pr->done ? 0.55 + 0.4 * s : 0.05 + 0.4 * s);
+}
+
+/* Zypper's: "Retrieving: name…" as it fetches, "(N/M) Installing: name…"
+ * (Removing…) as it works */
+static void
+zypper_line (const char *line,
+             gpointer    user_data)
+{
+  Progress *pr = user_data;
+  double    s  = step_of (line, '(');
+
+  if (strstr (line, "Retrieving") != NULL && s >= 0)
+    progress_tell (pr, 0.05 + 0.4 * s);
+  else if ((strstr (line, "Installing") != NULL || strstr (line, "Removing") != NULL) && s >= 0)
+    progress_tell (pr, 0.5 + 0.45 * s);
+}
+
 /* makepkg's steps ("==> Starting build()…"): building is most of it */
 static void
 makepkg_line (const char *line,
@@ -2175,16 +2666,32 @@ run_pacman (TransactionData    *data,
             GError            **error)
 {
   Progress pr = { data, ops, status, base, span, 0.0, 0, 0, 0 };
+  void (*on_line) (const char *, gpointer) = pacman_line;
 
-  return run_command_lines (argv, NULL, NULL, NULL, pacman_line, &pr, data->cancellable, error);
+  switch (package_manager ())
+    {
+    case PM_APT:
+      on_line = apt_line;
+      break;
+    case PM_DNF:
+      on_line = dnf_line;
+      break;
+    case PM_ZYPPER:
+      on_line = zypper_line;
+      break;
+    default:
+      break;
+    }
+  return run_command_lines (argv, NULL, NULL, NULL, on_line, &pr, data->cancellable, error);
 }
 
-/* Runs pacman through pkexec for @entries: one operation each, one command
+/* Runs pacman (@command, after pkexec: the package manager and its
+ * arguments) through pkexec for @entries: one operation each, one command
  * for all, as pacman does them together */
 static void
 run_operation (TransactionData           *data,
                GPtrArray                 *entries,
-               const char *const         *pacman_args,
+               const char *const         *command,
                BzBackendNotificationKind  done_kind,
                const char                *status,
                GHashTable                *errored)
@@ -2201,9 +2708,8 @@ run_operation (TransactionData           *data,
   argv = g_ptr_array_new ();
   ops  = g_ptr_array_new_with_free_func (g_object_unref);
   g_ptr_array_add (argv, (gpointer) "pkexec");
-  g_ptr_array_add (argv, (gpointer) "pacman");
-  for (guint i = 0; pacman_args[i] != NULL; i++)
-    g_ptr_array_add (argv, (gpointer) pacman_args[i]);
+  for (guint i = 0; command[i] != NULL; i++)
+    g_ptr_array_add (argv, (gpointer) command[i]);
 
   for (guint i = 0; i < entries->len; i++)
     {
@@ -2675,9 +3181,42 @@ transaction_fiber (TransactionData *data)
   g_autoptr (GPtrArray) aur_updates   = NULL;
   g_autoptr (GPtrArray) removals      = NULL;
   g_autoptr (GPtrArray) appimages     = NULL;
-  const char *install_args[]          = { "-S", "--noconfirm", "--needed", NULL };
-  const char *update_args[]           = { "-Syu", "--noconfirm", NULL };
-  const char *remove_args[]           = { "-Rs", "--noconfirm", NULL };
+  const char *install_args[]          = { "pacman", "-S", "--noconfirm", "--needed", NULL };
+  const char *update_args[]           = { "pacman", "-Syu", "--noconfirm", NULL };
+  const char *remove_args[]           = { "pacman", "-Rs", "--noconfirm", NULL };
+  /* (APT's without a terminal: debconf asks nothing, the changed
+   * configuration files kept; its status lines read for the progress) */
+#define APT_GET "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "--yes", "--quiet", \
+                "-o", "APT::Status-Fd=1", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"
+  const char *apt_install[]           = { APT_GET, "install", NULL };
+  const char *apt_update[]            = { APT_GET, "install", "--only-upgrade", NULL };
+  const char *apt_remove[]            = { APT_GET, "remove", NULL };
+#undef APT_GET
+  const char *dnf_install[]           = { "dnf", "--assumeyes", "install", NULL };
+  const char *dnf_update[]            = { "dnf", "--assumeyes", "upgrade", NULL };
+  const char *dnf_remove[]            = { "dnf", "--assumeyes", "remove", NULL };
+  const char *zypper_install[]        = { "zypper", "--non-interactive", "install", "--auto-agree-with-licenses", NULL };
+  const char *zypper_update[]         = { "zypper", "--non-interactive", "update", "--auto-agree-with-licenses", NULL };
+  const char *zypper_remove[]         = { "zypper", "--non-interactive", "remove", NULL };
+  const char *const *install_cmd      = install_args;
+  const char *const *update_cmd       = update_args;
+  const char *const *remove_cmd       = remove_args;
+
+  /* (the others update only the packages asked for: they allow it) */
+  switch (package_manager ())
+    {
+    case PM_APT:
+      install_cmd = apt_install, update_cmd = apt_update, remove_cmd = apt_remove;
+      break;
+    case PM_DNF:
+      install_cmd = dnf_install, update_cmd = dnf_update, remove_cmd = dnf_remove;
+      break;
+    case PM_ZYPPER:
+      install_cmd = zypper_install, update_cmd = zypper_update, remove_cmd = zypper_remove;
+      break;
+    default:
+      break;
+    }
 
   errored = g_hash_table_new_full (g_direct_hash, g_direct_equal,
                                    g_object_unref, (GDestroyNotify) g_error_free);
@@ -2695,12 +3234,12 @@ transaction_fiber (TransactionData *data)
       g_ptr_array_add (bz_pacman_entry_is_appimage (entry) ? appimages : removals, g_object_ref (entry));
     }
 
-  run_operation (data, installs, install_args, BZ_BACKEND_NOTIFICATION_KIND_INSTALL_DONE, _ ("Installing"), errored);
+  run_operation (data, installs, install_cmd, BZ_BACKEND_NOTIFICATION_KIND_INSTALL_DONE, _ ("Installing"), errored);
   run_aur_builds (data, aur_installs, BZ_BACKEND_NOTIFICATION_KIND_INSTALL_DONE, errored);
-  run_operation (data, updates, update_args, BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE, _ ("Updating"), errored);
+  run_operation (data, updates, update_cmd, BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE, _ ("Updating"), errored);
   /* (after the system's, so they build against its new libraries) */
   run_aur_builds (data, aur_updates, BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE, errored);
-  run_operation (data, removals, remove_args, BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE, _ ("Removing"), errored);
+  run_operation (data, removals, remove_cmd, BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE, _ ("Removing"), errored);
   remove_appimages (data, appimages, errored);
 
   return dex_future_new_take_boxed (G_TYPE_HASH_TABLE, g_steal_pointer (&errored));
@@ -3102,14 +3641,18 @@ bz_pacman_instance_init (BzPacmanInstance *self)
   }
 }
 
-/* Whether this system's packages are pacman's */
+/* Whether this system's packages are pacman's, APT's, DNF's or Zypper's
+ * (with pkexec to run it) */
 gboolean
 bz_pacman_instance_is_available (void)
 {
-  g_autofree char *pacman = g_find_program_in_path ("pacman");
-  g_autofree char *pkexec = g_find_program_in_path ("pkexec");
+  return package_manager () != PM_NONE;
+}
 
-  return pacman != NULL && pkexec != NULL;
+gboolean
+bz_pacman_instance_has_aur (void)
+{
+  return package_manager () == PM_PACMAN;
 }
 
 BzPacmanInstance *

@@ -30,6 +30,10 @@ G_DECLARE_FINAL_TYPE (BzPacmanInstance, bz_pacman_instance, BZ, PACMAN_INSTANCE,
 gboolean
 bz_pacman_instance_is_available (void);
 
+/* Whether the system's packages are pacman's, so there is the AUR */
+gboolean
+bz_pacman_instance_has_aur (void);
+
 BzPacmanInstance *
 bz_pacman_instance_new (void);
 

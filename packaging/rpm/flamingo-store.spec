@@ -5,7 +5,7 @@
 Name:           flamingo-store
 Version:        0.9.6
 Release:        1%{?dist}
-Summary:        App store for Flatpak, pacman and the AUR
+Summary:        App store for Flatpak and the system's packages
 License:        GPL-3.0-or-later
 URL:            https://github.com/nykouu/flamingo-store
 Source0:        %{name}-%{version}.tar.gz
@@ -46,11 +46,16 @@ BuildRequires:  pkgconfig(webkitgtk-6.0)
 Requires:       flatpak
 Requires:       hicolor-icon-theme
 Recommends:     polkit
+%if 0%{?fedora}
+# (the catalogue that tells which of DNF's packages are apps)
+Recommends:     appstream-data
+%endif
 
 %description
 Flamingo Store is the app store of the Flamingo desktop, a fork of Bazaar:
-it browses and installs Flatpak apps from Flathub and other remotes, and on
-Arch Linux also the packages of pacman's repositories and the AUR.
+it browses and installs Flatpak apps from Flathub and other remotes, and
+the apps of the system's own repositories (DNF's on Fedora, Zypper's on
+openSUSE; pacman's and the AUR on Arch Linux, APT's on Debian and Ubuntu).
 
 %prep
 %autosetup -n %{name}-%{version}

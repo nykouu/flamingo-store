@@ -13,8 +13,13 @@ not:
 | openSUSE Tumbleweed | `.suse.rpm` (without parental controls: openSUSE has no libmalcontent) | Tumbleweed; Tumbleweed |
 | Debian 13, Ubuntu 24.04, Fedora 43, anything else with Flatpak | `.flatpak` (x86_64, and aarch64 while the repository is public) | GNOME 50 runtime |
 
-The pacman and AUR side only works where there is pacman (and pkexec); on
-the other systems, and in the Flatpak, the store is a Flatpak store.
+The system's packages need its package manager and pkexec: pacman (and
+the AUR) on Arch, APT on Debian and Ubuntu, DNF on Fedora, Zypper on
+openSUSE. In the Flatpak, which sees none of them, the store is a Flatpak
+store. Matching packages to apps needs the distribution's AppStream
+catalogue: `archlinux-appstream-data`, Debian's and Ubuntu's `appstream`
+(its APT hook fetches the catalogue), Fedora's `appstream-data`;
+openSUSE's repositories carry theirs.
 
 Every native package is built with the same meson options
 (`packaging/meson-setup.sh`): the Flathub sign-in (WebKitGTK) on, and libdex
