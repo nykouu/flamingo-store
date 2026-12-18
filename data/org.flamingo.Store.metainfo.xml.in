@@ -72,6 +72,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.9.7" date="2026-12-17">
+      <url type="details">https://github.com/nykouu/flamingo-store/releases/tag/v0.9.7</url>
+      <description translate="no">
+        <p>Native packages on Debian, Ubuntu, Fedora and openSUSE</p>
+      </description>
+    </release>
     <release version="0.9.6" date="2026-12-16">
       <url type="details">https://github.com/nykouu/flamingo-store/releases/tag/v0.9.6</url>
       <description translate="no">

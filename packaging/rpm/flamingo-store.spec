@@ -3,7 +3,7 @@
 # which both provide. libdex is built from its wrap (git, so the build needs
 # the network) and linked in statically: see packaging/meson-setup.sh.
 Name:           flamingo-store
-Version:        0.9.6
+Version:        0.9.7
 Release:        1%{?dist}
 Summary:        App store for Flatpak and the system's packages
 License:        GPL-3.0-or-later
@@ -98,6 +98,9 @@ LD_LIBRARY_PATH=%{buildroot}%{_libdir} %{buildroot}%{_bindir}/flamingo-store --v
 %{_prefix}/lib/systemd/user/org.flamingo.Store.service
 
 %changelog
+* Thu Dec 17 2026 nykouu <nykouu@users.noreply.github.com> - 0.9.7-1
+- Native packages on Debian, Ubuntu, Fedora and openSUSE
+
 * Wed Dec 16 2026 nykouu <nykouu@users.noreply.github.com> - 0.9.6-1
 - Screenshots show on every system: they are asked for as WebP
 
