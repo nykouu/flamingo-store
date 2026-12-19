@@ -64,6 +64,7 @@
 #include <libsoup/soup.h>
 #include <string.h>
 
+#include "bz-appimage-update.h"
 #include "bz-appstream-parser.h"
 #include "bz-async-texture.h"
 #include "bz-aur-review.h"
@@ -100,7 +101,16 @@ struct _BzPacmanInstance
   GFileMonitor *appimage_monitor;
   GHashTable   *appimages; /* the file names there now */
   guint         appimage_scan;
+
+  /* their updates (bz-appimage-update.c), by file name: found by the last
+   * look for updates, taken by the update; each AppImage looked for at
+   * most once an hour (GitHub answers 60 an hour to a computer) */
+  GMutex      appimage_mutex;
+  GHashTable *appimage_updates; /* (locked appimage_mutex) BzAppImageUpdate */
+  GHashTable *appimage_checked; /* (locked appimage_mutex) when, µs */
 };
+
+#define APPIMAGE_CHECK_EVERY (G_GINT64_CONSTANT (60 * 60) * G_USEC_PER_SEC)
 
 static void backend_iface_init (BzBackendInterface *iface);
 
@@ -2254,8 +2264,60 @@ retrieve_install_ids_fiber (TaskData *data)
   return dex_future_new_take_boxed (G_TYPE_HASH_TABLE, g_steal_pointer (&ids));
 }
 
+/* The AppImages in ~/Applications with a newer build out, as update IDs;
+ * each looked for at most once an hour, what was found kept for the update */
+static void
+add_appimage_updates (BzPacmanInstance *self,
+                      GPtrArray        *ids,
+                      GCancellable     *cancellable)
+{
+  g_autoptr (GPtrArray) files    = list_appimages ();
+  g_autofree char *apps          = bz_appimage_dir ();
+  g_autoptr (SoupSession) session = NULL;
+  gint64 now                     = g_get_real_time ();
+
+  for (guint i = 0; i < files->len; i++)
+    {
+      const char      *file                 = g_ptr_array_index (files, i);
+      g_autofree char *path                 = g_build_filename (apps, file, NULL);
+      g_autoptr (BzAppImageUpdate) update   = NULL;
+      g_autoptr (GError) local_error        = NULL;
+      gint64          *when                 = NULL;
+      gboolean         known                = FALSE;
+
+      g_mutex_lock (&self->appimage_mutex);
+      when  = g_hash_table_lookup (self->appimage_checked, file);
+      known = when != NULL && now - *when < APPIMAGE_CHECK_EVERY;
+      if (known && g_hash_table_contains (self->appimage_updates, file))
+        g_ptr_array_add (ids, bz_pacman_format_unique (BZ_PACMAN_APPIMAGE_REPO, file));
+      g_mutex_unlock (&self->appimage_mutex);
+      if (known)
+        continue;
+
+      if (session == NULL)
+        {
+          session = soup_session_new ();
+          soup_session_set_user_agent (session, "Flamingo-Store");
+        }
+      if (!bz_appimage_check (session, path, &update, cancellable, &local_error))
+        g_debug ("AppImage %s: no update known: %s", file, local_error->message);
+
+      g_mutex_lock (&self->appimage_mutex);
+      g_hash_table_replace (self->appimage_checked, g_strdup (file), g_memdup2 (&now, sizeof now));
+      if (update != NULL)
+        {
+          g_debug ("AppImage %s: %s is out", file, update->filename != NULL ? update->filename : update->url);
+          g_hash_table_replace (self->appimage_updates, g_strdup (file), g_steal_pointer (&update));
+          g_ptr_array_add (ids, bz_pacman_format_unique (BZ_PACMAN_APPIMAGE_REPO, file));
+        }
+      else
+        g_hash_table_remove (self->appimage_updates, file);
+      g_mutex_unlock (&self->appimage_mutex);
+    }
+}
+
 /* The packages with an update: a repository's newer version (from the lists
- * pacman last synchronised), the AUR's newer version */
+ * pacman last synchronised), the AUR's newer version; and the AppImages' */
 static DexFuture *
 retrieve_update_ids_fiber (TaskData *data)
 {
@@ -2357,6 +2419,8 @@ retrieve_update_ids_fiber (TaskData *data)
           line += len + 1;
         }
     }
+
+  add_appimage_updates (data->self, ids, data->cancellable);
 
   return dex_future_new_take_boxed (G_TYPE_PTR_ARRAY, g_steal_pointer (&ids));
 }
@@ -3171,6 +3235,117 @@ remove_appimages (TransactionData *data,
     }
 }
 
+typedef struct
+{
+  TransactionData               *data;
+  BzBackendTransactionOpPayload *op;
+  int                            last;
+} AppImageProgress;
+
+static void
+appimage_progress (double   fraction,
+                   gpointer user_data)
+{
+  AppImageProgress *pr = user_data;
+  int               at = (int) (fraction * 100);
+
+  /* (each whole percent once) */
+  if (at == pr->last)
+    return;
+  pr->last = at;
+  send_op (pr->data, pr->op, fraction, _ ("Downloading"));
+}
+
+/* Updates AppImages: the newer build the look for updates found (looked
+ * for again when it is not known) fetched, checked and put in place, under
+ * its own name; the menu entry Flamingo Files made follows it there. No
+ * password asked (they are the user's). */
+static void
+update_appimages (TransactionData *data,
+                  GPtrArray       *entries,
+                  GHashTable      *errored)
+{
+  BzPacmanInstance *self          = data->self;
+  g_autofree char *apps           = bz_appimage_dir ();
+  g_autoptr (SoupSession) session = NULL;
+  gboolean menu_changed           = FALSE;
+
+  for (guint i = 0; entries != NULL && i < entries->len; i++)
+    {
+      BzPacmanEntry *entry                          = g_ptr_array_index (entries, i);
+      const char    *file                           = bz_pacman_entry_get_name (entry);
+      g_autoptr (BzBackendTransactionOpPayload) op = bz_backend_transaction_op_payload_new ();
+      g_autofree char *path                         = g_build_filename (apps, file, NULL);
+      g_autofree char *menu                         = appimage_menu_entry (path);
+      g_autofree char *now_at                       = NULL;
+      g_autoptr (BzAppImageUpdate) update           = NULL;
+      g_autoptr (GError) local_error                = NULL;
+      AppImageProgress pr                           = { data, op, -1 };
+
+      bz_backend_transaction_op_payload_set_entry (op, BZ_ENTRY (entry));
+      bz_backend_transaction_op_payload_set_name (op, file);
+      send_op (data, op, 0.0, _ ("Updating"));
+
+      if (session == NULL)
+        {
+          session = soup_session_new ();
+          soup_session_set_user_agent (session, "Flamingo-Store");
+        }
+      g_mutex_lock (&self->appimage_mutex);
+      {
+        g_autofree char *key = NULL;
+        gpointer         was = NULL;
+
+        if (g_hash_table_steal_extended (self->appimage_updates, file, (gpointer *) &key, &was))
+          update = was;
+      }
+      g_hash_table_remove (self->appimage_checked, file);
+      g_mutex_unlock (&self->appimage_mutex);
+      if (update == NULL && bz_appimage_check (session, path, &update, data->cancellable, &local_error) && update == NULL)
+        g_set_error (&local_error, G_IO_ERROR, G_IO_ERROR_EXISTS, _ ("%s is up to date"), file);
+      if (update != NULL)
+        now_at = bz_appimage_apply (session, path, update, appimage_progress, &pr, data->cancellable, &local_error);
+
+      if (now_at == NULL)
+        {
+          g_object_set_data_full (G_OBJECT (op), "error", g_strdup (local_error->message), g_free);
+          g_hash_table_replace (errored, g_object_ref (entry), g_steal_pointer (&local_error));
+          send_op (data, op, 1.0, NULL);
+          continue;
+        }
+      /* (moved to its new name: the menu entry says it, and runs it) */
+      if (g_strcmp0 (now_at, path) != 0 && menu != NULL)
+        {
+          g_autofree char *contents = NULL;
+
+          if (g_file_get_contents (menu, &contents, NULL, NULL))
+            {
+              g_autoptr (GString) moved = g_string_new (contents);
+
+              g_string_replace (moved, path, now_at, 0);
+              if (g_file_set_contents (menu, moved->str, moved->len, NULL))
+                menu_changed = TRUE;
+            }
+        }
+      send_op (data, op, 1.0, NULL);
+      {
+        g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+        bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE);
+        bz_backend_notification_set_unique_id (notif, bz_entry_get_unique_id (BZ_ENTRY (entry)));
+        send_notif_all (self, notif);
+      }
+    }
+  if (menu_changed)
+    {
+      g_autofree char *menu_dir = g_build_filename (g_get_user_data_dir (), "applications", NULL);
+      const char *argv[]        = { "update-desktop-database", menu_dir, NULL };
+
+      g_spawn_sync (NULL, (char **) argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL,
+                    NULL, NULL, NULL, NULL, NULL, NULL);
+    }
+}
+
 static DexFuture *
 transaction_fiber (TransactionData *data)
 {
@@ -3181,6 +3356,7 @@ transaction_fiber (TransactionData *data)
   g_autoptr (GPtrArray) aur_updates   = NULL;
   g_autoptr (GPtrArray) removals      = NULL;
   g_autoptr (GPtrArray) appimages     = NULL;
+  g_autoptr (GPtrArray) appimage_updates = NULL;
   const char *install_args[]          = { "pacman", "-S", "--noconfirm", "--needed", NULL };
   const char *update_args[]           = { "pacman", "-Syu", "--noconfirm", NULL };
   const char *remove_args[]           = { "pacman", "-Rs", "--noconfirm", NULL };
@@ -3224,7 +3400,19 @@ transaction_fiber (TransactionData *data)
   aur_installs = g_ptr_array_new_with_free_func (g_object_unref);
   installs = repository_entries (data->installs, aur_installs, errored);
   aur_updates = g_ptr_array_new_with_free_func (g_object_unref);
-  updates  = repository_entries (data->updates, aur_updates, errored);
+  /* (the AppImages' apart: they are the user's files, no package's) */
+  appimage_updates = g_ptr_array_new_with_free_func (g_object_unref);
+  {
+    g_autoptr (GPtrArray) packages = g_ptr_array_new_with_free_func (g_object_unref);
+
+    for (guint i = 0; data->updates != NULL && i < data->updates->len; i++)
+      {
+        BzPacmanEntry *entry = g_ptr_array_index (data->updates, i);
+
+        g_ptr_array_add (bz_pacman_entry_is_appimage (entry) ? appimage_updates : packages, g_object_ref (entry));
+      }
+    updates = repository_entries (packages, aur_updates, errored);
+  }
   removals = g_ptr_array_new_with_free_func (g_object_unref);
   appimages = g_ptr_array_new_with_free_func (g_object_unref);
   for (guint i = 0; data->removals != NULL && i < data->removals->len; i++)
@@ -3241,6 +3429,7 @@ transaction_fiber (TransactionData *data)
   run_aur_builds (data, aur_updates, BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE, errored);
   run_operation (data, removals, remove_cmd, BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE, _ ("Removing"), errored);
   remove_appimages (data, appimages, errored);
+  update_appimages (data, appimage_updates, errored);
 
   return dex_future_new_take_boxed (G_TYPE_HASH_TABLE, g_steal_pointer (&errored));
 }
@@ -3608,6 +3797,9 @@ bz_pacman_instance_dispose (GObject *object)
     }
   g_clear_object (&self->appimage_monitor);
   g_clear_pointer (&self->appimages, g_hash_table_unref);
+  g_clear_pointer (&self->appimage_updates, g_hash_table_unref);
+  g_clear_pointer (&self->appimage_checked, g_hash_table_unref);
+  g_mutex_clear (&self->appimage_mutex);
 
   G_OBJECT_CLASS (bz_pacman_instance_parent_class)->dispose (object);
 }
@@ -3628,6 +3820,9 @@ bz_pacman_instance_init (BzPacmanInstance *self)
   g_mutex_init (&self->search_mutex);
 
   self->appimages = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  g_mutex_init (&self->appimage_mutex);
+  self->appimage_updates = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) bz_appimage_update_free);
+  self->appimage_checked = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
   {
     g_autoptr (GPtrArray) files = list_appimages ();
     g_autofree char *dir        = bz_appimage_dir ();

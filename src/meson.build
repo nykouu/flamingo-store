@@ -121,6 +121,7 @@ bz_sources = files(
   'bz-list-tile.c',
   'bz-lozenge.c',
   'bz-aur-review.c',
+  'bz-appimage-update.c',
   'bz-multi-backend.c',
   'bz-malcontent-service.c',
   'bz-metainfo-preview.c',
