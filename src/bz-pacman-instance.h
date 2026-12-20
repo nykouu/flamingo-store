@@ -21,6 +21,7 @@
 #pragma once
 
 #include "bz-backend.h"
+#include "bz-github-apps.h"
 
 G_BEGIN_DECLS
 
@@ -33,6 +34,18 @@ bz_pacman_instance_is_available (void);
 /* Whether the system's packages are pacman's, so there is the AUR */
 gboolean
 bz_pacman_instance_has_aur (void);
+
+/* The system's package manager, as bz-github-apps.c names it: "pacman",
+ * "apt", "dnf", "zypper", or NULL */
+const char *
+bz_pacman_instance_native_format (void);
+
+/* An app to install from a GitHub release: @release's file @asset (an entry
+ * the transaction installs, the release and file kept with it) */
+BzEntry *
+bz_pacman_instance_github_entry_new (const BzGithubRelease *release,
+                                     const BzGithubAsset   *asset,
+                                     gboolean               prerelease);
 
 BzPacmanInstance *
 bz_pacman_instance_new (void);

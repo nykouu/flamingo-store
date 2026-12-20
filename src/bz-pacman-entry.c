@@ -556,6 +556,14 @@ bz_pacman_entry_is_appimage (BzPacmanEntry *self)
   return g_strcmp0 (self->repo, BZ_PACMAN_APPIMAGE_REPO) == 0;
 }
 
+/* An app installed from a GitHub repository's releases (bz-github-apps.c) */
+gboolean
+bz_pacman_entry_is_github (BzPacmanEntry *self)
+{
+  g_return_val_if_fail (BZ_IS_PACMAN_ENTRY (self), FALSE);
+  return g_strcmp0 (self->repo, "github") == 0;
+}
+
 char *
 bz_appimage_dir (void)
 {

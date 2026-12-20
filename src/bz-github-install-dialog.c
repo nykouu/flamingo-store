@@ -1,0 +1,461 @@
+/* bz-github-install-dialog.c
+ *
+ * Copyright 2026 nykouu
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/*
+ * The Library's Install from Repository: a GitHub repository's address,
+ * its newest release's files that run here by kind, one picked and
+ * installed (bz-github-apps.c), then followed for updates. A repository
+ * already followed shows what is installed, and its prerelease switch.
+ */
+
+#include "config.h"
+
+#include <glib/gi18n.h>
+
+#include "bz-github-apps.h"
+#include "bz-github-install-dialog.h"
+#include "bz-pacman-instance.h"
+#include "bz-transaction-manager.h"
+#include "bz-transaction.h"
+
+struct _BzGithubInstallDialog
+{
+  AdwDialog parent_instance;
+
+  BzStateInfo  *state;
+  GCancellable *cancellable;
+
+  AdwNavigationView *nav;
+  AdwEntryRow       *address;
+  AdwSwitchRow      *prerelease;
+  GtkButton         *look_up;
+  GtkLabel          *problem;
+  AdwSpinner        *spinner;
+
+  AdwNavigationPage   *pick_page;
+  AdwToolbarView      *pick_view;
+  AdwPreferencesPage  *pick;
+  GtkButton           *install;
+  GtkCheckButton      *first_check;
+  BzGithubRelease     *release;
+  BzGithubAsset       *chosen;
+  gboolean             pre_asked;
+};
+
+G_DEFINE_FINAL_TYPE (BzGithubInstallDialog, bz_github_install_dialog, ADW_TYPE_DIALOG)
+
+/* (the kinds in the order offered: the self-contained first) */
+static const BzGithubKind kind_order[] = {
+  BZ_GITHUB_KIND_APPIMAGE,
+  BZ_GITHUB_KIND_FLATPAK,
+  BZ_GITHUB_KIND_NATIVE,
+  BZ_GITHUB_KIND_ARCHIVE,
+};
+
+static const char *
+kind_description (BzGithubKind kind)
+{
+  switch (kind)
+    {
+    case BZ_GITHUB_KIND_APPIMAGE:
+      return _ ("One file in your Applications folder, with a menu entry");
+    case BZ_GITHUB_KIND_FLATPAK:
+      return _ ("Installed for you as a Flatpak app");
+    case BZ_GITHUB_KIND_NATIVE:
+      return _ ("Installed with your system’s other packages: asks for your password");
+    case BZ_GITHUB_KIND_ARCHIVE:
+      return _ ("Unpacked into a folder in your Applications folder, with a menu entry");
+    case BZ_GITHUB_KIND_NONE:
+    default:
+      return NULL;
+    }
+}
+
+static void
+bz_github_install_dialog_dispose (GObject *object)
+{
+  BzGithubInstallDialog *self = BZ_GITHUB_INSTALL_DIALOG (object);
+
+  g_cancellable_cancel (self->cancellable);
+  g_clear_object (&self->cancellable);
+  g_clear_object (&self->state);
+  g_clear_pointer (&self->release, bz_github_release_free);
+  g_clear_object (&self->pick_page);
+  G_OBJECT_CLASS (bz_github_install_dialog_parent_class)->dispose (object);
+}
+
+static void
+bz_github_install_dialog_class_init (BzGithubInstallDialogClass *klass)
+{
+  G_OBJECT_CLASS (klass)->dispose = bz_github_install_dialog_dispose;
+}
+
+/* ------------------------------------------------------------------ */
+/* looking the repository up */
+
+typedef struct
+{
+  char    *owner;
+  char    *repo;
+  gboolean prerelease;
+} LookUp;
+
+static void
+look_up_free (LookUp *l)
+{
+  g_free (l->owner);
+  g_free (l->repo);
+  g_free (l);
+}
+
+static void
+look_up_thread (GTask        *task,
+                gpointer      source,
+                gpointer      task_data,
+                GCancellable *cancellable)
+{
+  LookUp *l                       = task_data;
+  g_autoptr (SoupSession) session = soup_session_new ();
+  g_autoptr (GError) local_error  = NULL;
+  BzGithubRelease *release        = NULL;
+
+  soup_session_set_user_agent (session, "Flamingo-Store");
+  release = bz_github_fetch (session, l->owner, l->repo, l->prerelease,
+                             bz_pacman_instance_native_format (), cancellable, &local_error);
+  if (release == NULL)
+    g_task_return_error (task, g_steal_pointer (&local_error));
+  else
+    g_task_return_pointer (task, release, (GDestroyNotify) bz_github_release_free);
+}
+
+static void
+set_busy (BzGithubInstallDialog *self,
+          gboolean               busy)
+{
+  gtk_widget_set_visible (GTK_WIDGET (self->spinner), busy);
+  gtk_widget_set_sensitive (GTK_WIDGET (self->look_up), !busy);
+  gtk_widget_set_sensitive (GTK_WIDGET (self->address), !busy);
+}
+
+static void
+show_problem (BzGithubInstallDialog *self,
+              const char            *text)
+{
+  gtk_label_set_text (self->problem, text != NULL ? text : "");
+  gtk_widget_set_visible (GTK_WIDGET (self->problem), text != NULL);
+}
+
+static void
+chosen_toggled (GtkCheckButton        *check,
+                BzGithubInstallDialog *self)
+{
+  if (gtk_check_button_get_active (check))
+    self->chosen = g_object_get_data (G_OBJECT (check), "asset");
+  gtk_widget_set_sensitive (GTK_WIDGET (self->install), self->chosen != NULL);
+}
+
+static void
+follow_prereleases (AdwSwitchRow          *row,
+                    GParamSpec            *pspec,
+                    BzGithubInstallDialog *self)
+{
+  BzGithubApp *app = g_object_get_data (G_OBJECT (row), "app");
+
+  if (app == NULL)
+    return;
+  app->prerelease = adw_switch_row_get_active (row);
+  bz_github_apps_put (app, NULL);
+}
+
+/* The release's files, by kind: one to pick */
+static void
+fill_pick (BzGithubInstallDialog *self)
+{
+  g_autofree char *key        = g_strdup_printf ("%s/%s", self->release->owner, self->release->repo);
+  g_autoptr (BzGithubApp) was = bz_github_apps_find (key);
+  AdwPreferencesGroup *head   = NULL;
+  g_autofree char *about      = NULL;
+
+  /* (a new page each time: the old one's rows go with it) */
+  self->pick        = ADW_PREFERENCES_PAGE (adw_preferences_page_new ());
+  self->first_check = NULL;
+  self->chosen      = NULL;
+  adw_navigation_page_set_title (self->pick_page, self->release->repo);
+
+  head  = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+  about = self->release->prerelease
+              ? g_strdup_printf (_ ("%s, a prerelease"), self->release->name)
+              : g_strdup (self->release->name);
+  adw_preferences_group_set_title (head, about);
+  if (self->release->description != NULL)
+    adw_preferences_group_set_description (head, self->release->description);
+  adw_preferences_page_add (self->pick, head);
+
+  /* (followed already: what is installed, and whether it follows prereleases) */
+  if (was != NULL)
+    {
+      AdwActionRow    *row      = ADW_ACTION_ROW (adw_action_row_new ());
+      AdwSwitchRow    *pre      = ADW_SWITCH_ROW (adw_switch_row_new ());
+      g_autofree char *subtitle = g_strdup_printf (_ ("%s, %s"), bz_github_kind_label (was->kind),
+                                                   was->tag != NULL ? was->tag : _ ("unknown version"));
+
+      adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), _ ("Installed"));
+      adw_action_row_set_subtitle (row, subtitle);
+      adw_preferences_group_add (head, GTK_WIDGET (row));
+      adw_preferences_row_set_title (ADW_PREFERENCES_ROW (pre), _ ("Follow Prereleases"));
+      adw_action_row_set_subtitle (ADW_ACTION_ROW (pre), _ ("Updates to betas and release candidates too"));
+      adw_switch_row_set_active (pre, was->prerelease);
+      g_object_set_data_full (G_OBJECT (pre), "app", bz_github_app_copy (was), (GDestroyNotify) bz_github_app_free);
+      g_signal_connect (pre, "notify::active", G_CALLBACK (follow_prereleases), self);
+      adw_preferences_group_add (head, GTK_WIDGET (pre));
+    }
+
+  for (guint k = 0; k < G_N_ELEMENTS (kind_order); k++)
+    {
+      AdwPreferencesGroup *group = NULL;
+
+      for (guint i = 0; i < self->release->assets->len; i++)
+        {
+          BzGithubAsset  *asset = g_ptr_array_index (self->release->assets, i);
+          AdwActionRow   *row   = NULL;
+          GtkWidget      *check = NULL;
+          g_autofree char *size = NULL;
+
+          if (asset->kind != kind_order[k])
+            continue;
+          if (group == NULL)
+            {
+              group = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+              adw_preferences_group_set_title (group, bz_github_kind_label (asset->kind));
+              adw_preferences_group_set_description (group, kind_description (asset->kind));
+              adw_preferences_page_add (self->pick, group);
+            }
+          row   = ADW_ACTION_ROW (adw_action_row_new ());
+          check = gtk_check_button_new ();
+          gtk_widget_set_valign (check, GTK_ALIGN_CENTER);
+          if (self->first_check == NULL)
+            self->first_check = GTK_CHECK_BUTTON (check);
+          else
+            gtk_check_button_set_group (GTK_CHECK_BUTTON (check), self->first_check);
+          g_object_set_data (G_OBJECT (check), "asset", asset);
+          g_signal_connect (check, "toggled", G_CALLBACK (chosen_toggled), self);
+          adw_action_row_add_prefix (row, check);
+          adw_action_row_set_activatable_widget (row, check);
+          adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), asset->name);
+          adw_preferences_row_set_use_markup (ADW_PREFERENCES_ROW (row), FALSE);
+          if (asset->size > 0)
+            {
+              size = g_format_size (asset->size);
+              adw_action_row_set_subtitle (row, size);
+            }
+          adw_preferences_group_add (group, GTK_WIDGET (row));
+        }
+    }
+
+  /* (installed already: nothing to pick, the switch is what it is for) */
+  gtk_button_set_label (self->install, was != NULL ? _ ("Installed") : _ ("Install"));
+  gtk_widget_set_sensitive (GTK_WIDGET (self->install), FALSE);
+  if (was != NULL)
+    gtk_widget_set_sensitive (GTK_WIDGET (self->install), FALSE);
+  else if (self->first_check != NULL)
+    gtk_check_button_set_active (self->first_check, TRUE);
+  adw_toolbar_view_set_content (self->pick_view, GTK_WIDGET (self->pick));
+}
+
+static void install_clicked (GtkButton             *button,
+                             BzGithubInstallDialog *self);
+
+static void
+looked_up (GObject      *source,
+           GAsyncResult *result,
+           gpointer      user_data)
+{
+  BzGithubInstallDialog *self    = user_data;
+  g_autoptr (GError) local_error = NULL;
+  BzGithubRelease *release       = g_task_propagate_pointer (G_TASK (result), &local_error);
+
+  if (g_error_matches (local_error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+    {
+      g_object_unref (self);
+      return;
+    }
+  set_busy (self, FALSE);
+  if (release == NULL)
+    {
+      show_problem (self, local_error->message);
+      g_object_unref (self);
+      return;
+    }
+  g_clear_pointer (&self->release, bz_github_release_free);
+  self->release   = release;
+  self->pre_asked = adw_switch_row_get_active (self->prerelease);
+  fill_pick (self);
+  adw_navigation_view_push (self->nav, self->pick_page);
+  g_object_unref (self);
+}
+
+static void
+look_up (BzGithubInstallDialog *self)
+{
+  g_autoptr (GTask) task = NULL;
+  LookUp *l              = g_new0 (LookUp, 1);
+
+  show_problem (self, NULL);
+  if (!bz_github_parse_repo (gtk_editable_get_text (GTK_EDITABLE (self->address)), &l->owner, &l->repo))
+    {
+      look_up_free (l);
+      show_problem (self, _ ("That is not a GitHub repository’s address: it looks like github.com/owner/name"));
+      return;
+    }
+  l->prerelease = adw_switch_row_get_active (self->prerelease);
+  set_busy (self, TRUE);
+  g_cancellable_cancel (self->cancellable);
+  g_clear_object (&self->cancellable);
+  self->cancellable = g_cancellable_new ();
+  task              = g_task_new (NULL, self->cancellable, looked_up, g_object_ref (self));
+  g_task_set_task_data (task, l, (GDestroyNotify) look_up_free);
+  g_task_run_in_thread (task, look_up_thread);
+}
+
+static void
+look_up_clicked (GtkButton             *button,
+                 BzGithubInstallDialog *self)
+{
+  look_up (self);
+}
+
+static void
+address_activated (AdwEntryRow           *row,
+                   BzGithubInstallDialog *self)
+{
+  look_up (self);
+}
+
+/* ------------------------------------------------------------------ */
+/* installing */
+
+static void
+install_clicked (GtkButton             *button,
+                 BzGithubInstallDialog *self)
+{
+  g_autoptr (BzEntry) entry             = NULL;
+  g_autoptr (BzTransaction) transaction = NULL;
+  BzTransactionManager *manager         = NULL;
+
+  if (self->release == NULL || self->chosen == NULL || self->state == NULL)
+    return;
+  entry = bz_pacman_instance_github_entry_new (self->release, self->chosen, self->pre_asked);
+  if (entry == NULL)
+    return;
+  transaction = bz_transaction_new_full (&entry, 1, NULL, 0, NULL, 0);
+  manager     = bz_state_info_get_transaction_manager (self->state);
+  if (manager != NULL)
+    dex_future_disown (bz_transaction_manager_add (manager, transaction));
+  adw_dialog_close (ADW_DIALOG (self));
+}
+
+/* ------------------------------------------------------------------ */
+
+static void
+bz_github_install_dialog_init (BzGithubInstallDialog *self)
+{
+  GtkWidget           *ask_view = adw_toolbar_view_new ();
+  GtkWidget           *pick_view = adw_toolbar_view_new ();
+  AdwNavigationPage   *ask_page = NULL;
+  AdwPreferencesPage  *page     = ADW_PREFERENCES_PAGE (adw_preferences_page_new ());
+  AdwPreferencesGroup *group    = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+  AdwPreferencesGroup *actions  = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+  GtkWidget           *box      = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
+
+  self->cancellable = g_cancellable_new ();
+  adw_dialog_set_title (ADW_DIALOG (self), _ ("Install from Repository"));
+  adw_dialog_set_content_width (ADW_DIALOG (self), 520);
+  adw_dialog_set_content_height (ADW_DIALOG (self), 600);
+
+  adw_preferences_group_set_description (group,
+                                         _ ("An app from a GitHub repository’s releases, kept up to date from them"));
+  self->address = ADW_ENTRY_ROW (adw_entry_row_new ());
+  adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->address), _ ("Repository"));
+  adw_entry_row_set_show_apply_button (self->address, FALSE);
+  gtk_editable_set_text (GTK_EDITABLE (self->address), "");
+  g_signal_connect (self->address, "entry-activated", G_CALLBACK (address_activated), self);
+  adw_preferences_group_add (group, GTK_WIDGET (self->address));
+  self->prerelease = ADW_SWITCH_ROW (adw_switch_row_new ());
+  adw_preferences_row_set_title (ADW_PREFERENCES_ROW (self->prerelease), _ ("Follow Prereleases"));
+  adw_action_row_set_subtitle (ADW_ACTION_ROW (self->prerelease), _ ("Updates to betas and release candidates too"));
+  adw_preferences_group_add (group, GTK_WIDGET (self->prerelease));
+  adw_preferences_page_add (page, group);
+
+  self->look_up = GTK_BUTTON (gtk_button_new_with_label (_ ("Look Up")));
+  gtk_widget_add_css_class (GTK_WIDGET (self->look_up), "pill");
+  gtk_widget_add_css_class (GTK_WIDGET (self->look_up), "suggested-action");
+  gtk_widget_set_halign (GTK_WIDGET (self->look_up), GTK_ALIGN_CENTER);
+  g_signal_connect (self->look_up, "clicked", G_CALLBACK (look_up_clicked), self);
+  self->spinner = ADW_SPINNER (adw_spinner_new ());
+  gtk_widget_set_visible (GTK_WIDGET (self->spinner), FALSE);
+  self->problem = GTK_LABEL (gtk_label_new (NULL));
+  gtk_label_set_wrap (self->problem, TRUE);
+  gtk_label_set_justify (self->problem, GTK_JUSTIFY_CENTER);
+  gtk_widget_add_css_class (GTK_WIDGET (self->problem), "error");
+  gtk_widget_set_visible (GTK_WIDGET (self->problem), FALSE);
+  gtk_box_append (GTK_BOX (box), GTK_WIDGET (self->look_up));
+  gtk_box_append (GTK_BOX (box), GTK_WIDGET (self->spinner));
+  gtk_box_append (GTK_BOX (box), GTK_WIDGET (self->problem));
+  adw_preferences_group_add (actions, box);
+  adw_preferences_page_add (page, actions);
+
+  adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (ask_view), adw_header_bar_new ());
+  adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (ask_view), GTK_WIDGET (page));
+  ask_page = adw_navigation_page_new (ask_view, _ ("Install from Repository"));
+
+  /* (its content set when filled) */
+  self->pick_view = ADW_TOOLBAR_VIEW (pick_view);
+  adw_toolbar_view_add_top_bar (self->pick_view, adw_header_bar_new ());
+  {
+    GtkWidget *bar = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+
+    self->install = GTK_BUTTON (gtk_button_new_with_label (_ ("Install")));
+    gtk_widget_add_css_class (GTK_WIDGET (self->install), "pill");
+    gtk_widget_add_css_class (GTK_WIDGET (self->install), "suggested-action");
+    gtk_widget_set_hexpand (GTK_WIDGET (self->install), TRUE);
+    gtk_widget_set_halign (GTK_WIDGET (self->install), GTK_ALIGN_CENTER);
+    gtk_widget_set_margin_top (bar, 12);
+    gtk_widget_set_margin_bottom (bar, 12);
+    g_signal_connect (self->install, "clicked", G_CALLBACK (install_clicked), self);
+    gtk_box_append (GTK_BOX (bar), GTK_WIDGET (self->install));
+    adw_toolbar_view_add_bottom_bar (self->pick_view, bar);
+  }
+  self->pick_page = adw_navigation_page_new (pick_view, "");
+  g_object_ref_sink (self->pick_page);
+
+  self->nav = ADW_NAVIGATION_VIEW (adw_navigation_view_new ());
+  adw_navigation_view_add (self->nav, ask_page);
+  adw_dialog_set_child (ADW_DIALOG (self), GTK_WIDGET (self->nav));
+  adw_dialog_set_focus (ADW_DIALOG (self), GTK_WIDGET (self->address));
+}
+
+AdwDialog *
+bz_github_install_dialog_new (BzStateInfo *state)
+{
+  BzGithubInstallDialog *self = g_object_new (BZ_TYPE_GITHUB_INSTALL_DIALOG, NULL);
+
+  g_set_object (&self->state, state);
+  return ADW_DIALOG (self);
+}

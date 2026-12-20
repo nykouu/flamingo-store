@@ -108,6 +108,9 @@ struct _BzPacmanInstance
   GMutex      appimage_mutex;
   GHashTable *appimage_updates; /* (locked appimage_mutex) BzAppImageUpdate */
   GHashTable *appimage_checked; /* (locked appimage_mutex) when, µs */
+  /* the apps from GitHub repositories: their newer releases, by owner/repo */
+  GHashTable *github_updates; /* (locked appimage_mutex) BzGithubRelease */
+  GHashTable *github_checked; /* (locked appimage_mutex) when, µs */
 };
 
 #define APPIMAGE_CHECK_EVERY (G_GINT64_CONSTANT (60 * 60) * G_USEC_PER_SEC)
@@ -1654,11 +1657,22 @@ list_appimages (void)
   GPtrArray  *out        = g_ptr_array_new_with_free_func (g_free);
   const char *name       = NULL;
 
+  g_autoptr (GPtrArray) tracked = bz_github_apps_load ();
+  g_autoptr (GHashTable) theirs = g_hash_table_new (g_str_hash, g_str_equal);
+
+  /* (the ones from a GitHub repository are listed as that) */
+  for (guint i = 0; i < tracked->len; i++)
+    {
+      BzGithubApp *app = g_ptr_array_index (tracked, i);
+
+      if (app->kind == BZ_GITHUB_KIND_APPIMAGE && app->installed != NULL)
+        g_hash_table_add (theirs, app->installed);
+    }
   while (dir != NULL && (name = g_dir_read_name (dir)) != NULL)
     {
       g_autofree char *path = g_build_filename (apps, name, NULL);
 
-      if (*name != '.' && is_appimage_file (path))
+      if (*name != '.' && is_appimage_file (path) && !g_hash_table_contains (theirs, path))
         g_ptr_array_add (out, g_strdup (name));
     }
   return out;
@@ -1797,6 +1811,98 @@ appimage_entry (const char *file)
 }
 
 /* The AppImages in ~/Applications, as installed apps */
+/* An app installed from a GitHub repository, as an installed app: its
+ * repository's name and description, the picture it was given */
+static BzEntry *
+github_entry (const BzGithubApp *app)
+{
+  g_autofree char *key   = bz_github_app_key (app);
+  g_autofree char *id    = NULL;
+  g_autofree char *about = NULL;
+  g_autofree char *title = NULL;
+  BzEntry         *entry = NULL;
+
+  about = app->description != NULL ? g_strdup (app->description)
+                                   : g_strdup_printf (_ ("%s’s %s, from GitHub"), app->owner, app->repo);
+  entry = make_entry (BZ_PACMAN_GITHUB_REPO, key, key, app->tag, NULL, about, app->html_url);
+  if (entry == NULL)
+    return NULL;
+  id    = g_strdup_printf ("github-%s", key);
+  g_strdelimit (id, "/", '-');
+  title = g_strdup (app->title != NULL ? app->title : app->repo);
+  g_object_set (entry,
+                "title", title,
+                "id", id,
+                "reinstallable", FALSE,
+                "searchable", FALSE,
+                NULL);
+  bz_pacman_entry_set_gui (BZ_PACMAN_ENTRY (entry), TRUE);
+  if (app->kind == BZ_GITHUB_KIND_APPIMAGE && app->installed != NULL)
+    {
+      GStatBuf st;
+
+      if (g_stat (app->installed, &st) == 0)
+        g_object_set (entry, "size", (guint64) st.st_size, "installed-size", (guint64) st.st_size, NULL);
+    }
+  g_object_set_data_full (G_OBJECT (entry), "flamingo-github-kind",
+                          g_strdup (bz_github_kind_label (app->kind)), g_free);
+  if (app->icon != NULL && g_path_is_absolute (app->icon) && g_file_test (app->icon, G_FILE_TEST_IS_REGULAR))
+    {
+      g_autofree char *module_dir      = bz_dup_module_dir ();
+      g_autofree char *hash            = g_compute_checksum_for_string (G_CHECKSUM_MD5, app->icon, -1);
+      g_autofree char *cache_name      = g_strdup_printf ("github-icon-%s%s", hash, g_str_has_suffix (app->icon, ".svg") ? ".svg" : ".png");
+      g_autoptr (GFile) source         = g_file_new_for_path (app->icon);
+      g_autoptr (GFile) cache_into     = g_file_new_build_filename (module_dir, bz_entry_get_unique_id_checksum (entry), cache_name, NULL);
+      g_autoptr (BzAsyncTexture) image = bz_async_texture_new_lazy (source, cache_into);
+
+      g_object_set (entry, "icon-paintable", image, NULL);
+    }
+  return entry;
+}
+
+static BzGithubRelease *
+github_release_copy (const BzGithubRelease *r)
+{
+  BzGithubRelease *c = g_new0 (BzGithubRelease, 1);
+
+  c->owner       = g_strdup (r->owner);
+  c->repo        = g_strdup (r->repo);
+  c->tag         = g_strdup (r->tag);
+  c->name        = g_strdup (r->name);
+  c->prerelease  = r->prerelease;
+  c->description = g_strdup (r->description);
+  c->html_url    = g_strdup (r->html_url);
+  c->avatar_url  = g_strdup (r->avatar_url);
+  c->assets      = g_ptr_array_new_with_free_func ((GDestroyNotify) bz_github_asset_free);
+  for (guint i = 0; r->assets != NULL && i < r->assets->len; i++)
+    {
+      const BzGithubAsset *a = g_ptr_array_index (r->assets, i);
+      BzGithubAsset       *b = g_new0 (BzGithubAsset, 1);
+
+      b->name   = g_strdup (a->name);
+      b->url    = g_strdup (a->url);
+      b->sha256 = g_strdup (a->sha256);
+      b->size   = a->size;
+      b->kind   = a->kind;
+      g_ptr_array_add (c->assets, b);
+    }
+  return c;
+}
+
+static void
+add_github_entries (GPtrArray *entries)
+{
+  g_autoptr (GPtrArray) apps = bz_github_apps_load ();
+
+  for (guint i = 0; i < apps->len; i++)
+    {
+      BzEntry *entry = github_entry (g_ptr_array_index (apps, i));
+
+      if (entry != NULL)
+        g_ptr_array_add (entries, entry);
+    }
+}
+
 static void
 add_appimage_entries (GPtrArray *entries)
 {
@@ -2175,6 +2281,7 @@ retrieve_entries_fiber (TaskData *data)
     }
 
   add_appimage_entries (entries);
+  add_github_entries (entries);
   g_debug ("%u entries of pacman's repositories, the AUR and ~/Applications", entries->len);
 
   /* (an installed one no catalogue gave an icon: the one it installed) */
@@ -2260,6 +2367,19 @@ retrieve_install_ids_fiber (TaskData *data)
       g_hash_table_replace (ids, bz_pacman_format_unique (BZ_PACMAN_APPIMAGE_REPO, g_ptr_array_index (files, i)),
                             g_strdup (""));
   }
+  /* (the apps from GitHub repositories) */
+  {
+    g_autoptr (GPtrArray) apps = bz_github_apps_load ();
+
+    for (guint i = 0; i < apps->len; i++)
+      {
+        BzGithubApp     *app  = g_ptr_array_index (apps, i);
+        g_autofree char *gkey = bz_github_app_key (app);
+
+        g_hash_table_replace (ids, bz_pacman_format_unique (BZ_PACMAN_GITHUB_REPO, gkey),
+                              g_strdup (app->tag != NULL ? app->tag : ""));
+      }
+  }
 
   return dex_future_new_take_boxed (G_TYPE_HASH_TABLE, g_steal_pointer (&ids));
 }
@@ -2312,6 +2432,62 @@ add_appimage_updates (BzPacmanInstance *self,
         }
       else
         g_hash_table_remove (self->appimage_updates, file);
+      g_mutex_unlock (&self->appimage_mutex);
+    }
+}
+
+/* The apps from GitHub repositories with a newer release (with a file of
+ * their kind and name), as update IDs; each repository asked at most once
+ * an hour, the release kept for the update */
+static void
+add_github_updates (BzPacmanInstance *self,
+                    GPtrArray        *ids,
+                    GCancellable     *cancellable)
+{
+  g_autoptr (GPtrArray) apps      = bz_github_apps_load ();
+  g_autoptr (SoupSession) session = NULL;
+  gint64 now                      = g_get_real_time ();
+
+  for (guint i = 0; i < apps->len; i++)
+    {
+      BzGithubApp     *app              = g_ptr_array_index (apps, i);
+      g_autofree char *key              = bz_github_app_key (app);
+      g_autoptr (BzGithubRelease) newer = NULL;
+      g_autoptr (GError) local_error    = NULL;
+      gint64          *when             = NULL;
+      gboolean         known            = FALSE;
+
+      g_mutex_lock (&self->appimage_mutex);
+      when  = g_hash_table_lookup (self->github_checked, key);
+      known = when != NULL && now - *when < APPIMAGE_CHECK_EVERY;
+      if (known && g_hash_table_contains (self->github_updates, key))
+        g_ptr_array_add (ids, bz_pacman_format_unique (BZ_PACMAN_GITHUB_REPO, key));
+      g_mutex_unlock (&self->appimage_mutex);
+      if (known)
+        continue;
+
+      if (session == NULL)
+        {
+          session = soup_session_new ();
+          soup_session_set_user_agent (session, "Flamingo-Store");
+        }
+      newer = bz_github_fetch (session, app->owner, app->repo, app->prerelease,
+                               bz_pacman_instance_native_format (), cancellable, &local_error);
+      if (newer == NULL)
+        g_debug ("%s: no release known: %s", key, local_error->message);
+      /* (newer: another tag, with a file for this one) */
+      if (newer != NULL && (g_strcmp0 (newer->tag, app->tag) == 0 || bz_github_release_match (newer, app) == NULL))
+        g_clear_pointer (&newer, bz_github_release_free);
+
+      g_mutex_lock (&self->appimage_mutex);
+      g_hash_table_replace (self->github_checked, g_strdup (key), g_memdup2 (&now, sizeof now));
+      if (newer != NULL)
+        {
+          g_hash_table_replace (self->github_updates, g_strdup (key), g_steal_pointer (&newer));
+          g_ptr_array_add (ids, bz_pacman_format_unique (BZ_PACMAN_GITHUB_REPO, key));
+        }
+      else
+        g_hash_table_remove (self->github_updates, key);
       g_mutex_unlock (&self->appimage_mutex);
     }
 }
@@ -2421,6 +2597,7 @@ retrieve_update_ids_fiber (TaskData *data)
     }
 
   add_appimage_updates (data->self, ids, data->cancellable);
+  add_github_updates (data->self, ids, data->cancellable);
 
   return dex_future_new_take_boxed (G_TYPE_PTR_ARRAY, g_steal_pointer (&ids));
 }
@@ -3346,6 +3523,177 @@ update_appimages (TransactionData *data,
     }
 }
 
+typedef struct
+{
+  TransactionData               *data;
+  BzBackendTransactionOpPayload *op;
+  char                          *status;
+} GithubProgress;
+
+static void
+github_progress (double      fraction,
+                 const char *status,
+                 gpointer    user_data)
+{
+  GithubProgress *pr = user_data;
+
+  /* (no word: the one before, still) */
+  if (status != NULL)
+    g_set_str (&pr->status, status);
+  send_op (pr->data, pr->op, fraction, pr->status != NULL ? pr->status : _ ("Downloading"));
+}
+
+/* The apps from GitHub repositories: installed (the release and file the
+ * entry came with), updated (to the release the look for updates found,
+ * or the newest) or removed; told as the other kinds are */
+static void
+run_github (TransactionData *data,
+            GPtrArray       *installs,
+            GPtrArray       *updates,
+            GPtrArray       *removals,
+            GHashTable      *errored)
+{
+  BzPacmanInstance *self          = data->self;
+  const char       *native        = bz_pacman_instance_native_format ();
+  g_autoptr (SoupSession) session = NULL;
+  g_autoptr (GPtrArray) fresh     = g_ptr_array_new_with_free_func (g_free);
+
+  session = soup_session_new ();
+  soup_session_set_user_agent (session, "Flamingo-Store");
+
+  for (guint w = 0; w < 3; w++)
+    {
+      GPtrArray *list = w == 0 ? installs : w == 1 ? updates : removals;
+
+      for (guint i = 0; list != NULL && i < list->len; i++)
+        {
+          BzPacmanEntry *entry                          = g_ptr_array_index (list, i);
+          const char    *key                            = bz_pacman_entry_get_name (entry);
+          g_autoptr (BzBackendTransactionOpPayload) op = bz_backend_transaction_op_payload_new ();
+          g_autoptr (BzGithubApp) was                   = bz_github_apps_find (key);
+          g_autoptr (BzGithubApp) now                   = NULL;
+          g_autoptr (BzGithubRelease) release           = NULL;
+          g_autoptr (GError) local_error                = NULL;
+          GithubProgress pr                             = { data, op, NULL };
+          BzBackendNotificationKind done                = BZ_BACKEND_NOTIFICATION_KIND_INSTALL_DONE;
+          gboolean ok                                   = FALSE;
+
+          bz_backend_transaction_op_payload_set_entry (op, BZ_ENTRY (entry));
+          bz_backend_transaction_op_payload_set_name (op, key);
+
+          if (w == 2)
+            {
+              done = BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE;
+              send_op (data, op, 0.0, _ ("Removing"));
+              if (was == NULL)
+                g_set_error (&local_error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, _ ("%s is not installed"), key);
+              else
+                ok = bz_github_remove (was, native, data->cancellable, &local_error);
+            }
+          else
+            {
+              const BzGithubAsset *asset      = NULL;
+              gboolean             prerelease = was != NULL ? was->prerelease : FALSE;
+
+              send_op (data, op, 0.0, w == 0 ? _ ("Installing") : _ ("Updating"));
+              if (w == 0)
+                {
+                  const BzGithubRelease *given = g_object_get_data (G_OBJECT (entry), "flamingo-github-release");
+                  const char            *name  = g_object_get_data (G_OBJECT (entry), "flamingo-github-asset");
+
+                  prerelease = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (entry), "flamingo-github-prerelease"));
+                  if (given != NULL)
+                    {
+                      release = github_release_copy (given);
+                      for (guint a = 0; a < release->assets->len && asset == NULL; a++)
+                        if (g_strcmp0 (((BzGithubAsset *) g_ptr_array_index (release->assets, a))->name, name) == 0)
+                          asset = g_ptr_array_index (release->assets, a);
+                    }
+                }
+              else
+                {
+                  done = BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE;
+                  g_mutex_lock (&self->appimage_mutex);
+                  {
+                    g_autofree char *k = NULL;
+                    gpointer         v = NULL;
+
+                    if (g_hash_table_steal_extended (self->github_updates, key, (gpointer *) &k, &v))
+                      release = v;
+                  }
+                  g_hash_table_remove (self->github_checked, key);
+                  g_mutex_unlock (&self->appimage_mutex);
+                  if (release == NULL && was != NULL)
+                    release = bz_github_fetch (session, was->owner, was->repo, was->prerelease, native,
+                                               data->cancellable, &local_error);
+                  if (release != NULL && was != NULL)
+                    asset = bz_github_release_match (release, was);
+                }
+              if (asset == NULL && local_error == NULL)
+                g_set_error (&local_error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
+                             w == 0 ? _ ("The release’s file is no longer there")
+                                    : _ ("The newest release has no file of this kind"));
+              if (asset != NULL)
+                {
+                  now = bz_github_install (session, release, asset, w == 1 ? was : NULL, prerelease, native,
+                                           github_progress, &pr, data->cancellable, &local_error);
+                  ok  = now != NULL;
+                }
+            }
+          g_free (pr.status);
+
+          if (!ok)
+            {
+              g_object_set_data_full (G_OBJECT (op), "error", g_strdup (local_error->message), g_free);
+              g_hash_table_replace (errored, g_object_ref (entry), g_steal_pointer (&local_error));
+              send_op (data, op, 1.0, NULL);
+              continue;
+            }
+          send_op (data, op, 1.0, NULL);
+
+          /* (the entry as it is now, then what happened to it) */
+          if (now != NULL)
+            {
+              g_autoptr (BzEntry) shown = github_entry (now);
+
+              if (shown != NULL)
+                {
+                  g_autoptr (BzBackendNotification) tell  = bz_backend_notification_new ();
+                  g_autoptr (BzBackendNotification) entry_n = bz_backend_notification_new ();
+
+                  bz_backend_notification_set_kind (tell, BZ_BACKEND_NOTIFICATION_KIND_TELL_INCOMING);
+                  bz_backend_notification_set_n_incoming (tell, 1);
+                  send_notif_all (self, tell);
+                  bz_backend_notification_set_kind (entry_n, BZ_BACKEND_NOTIFICATION_KIND_REPLACE_ENTRY);
+                  bz_backend_notification_set_entry (entry_n, shown);
+                  send_notif_all (self, entry_n);
+                }
+            }
+          if (done == BZ_BACKEND_NOTIFICATION_KIND_INSTALL_DONE)
+            g_ptr_array_add (fresh, g_strdup (bz_entry_get_unique_id (BZ_ENTRY (entry))));
+          else
+            {
+              g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+              bz_backend_notification_set_kind (notif, done);
+              bz_backend_notification_set_unique_id (notif, bz_entry_get_unique_id (BZ_ENTRY (entry)));
+              if (now != NULL)
+                bz_backend_notification_set_version (notif, now->tag != NULL ? now->tag : "");
+              send_notif_all (self, notif);
+            }
+        }
+    }
+  /* (installed: told once the entries are in the store's cache) */
+  if (fresh->len > 0)
+    {
+      AppImagesAdded *added = g_new0 (AppImagesAdded, 1);
+
+      added->self = g_object_ref (self);
+      added->ids  = g_steal_pointer (&fresh);
+      g_timeout_add (1500, appimages_installed, added);
+    }
+}
+
 static DexFuture *
 transaction_fiber (TransactionData *data)
 {
@@ -3357,6 +3705,9 @@ transaction_fiber (TransactionData *data)
   g_autoptr (GPtrArray) removals      = NULL;
   g_autoptr (GPtrArray) appimages     = NULL;
   g_autoptr (GPtrArray) appimage_updates = NULL;
+  g_autoptr (GPtrArray) github_installs  = g_ptr_array_new_with_free_func (g_object_unref);
+  g_autoptr (GPtrArray) github_updates   = g_ptr_array_new_with_free_func (g_object_unref);
+  g_autoptr (GPtrArray) github_removals  = g_ptr_array_new_with_free_func (g_object_unref);
   const char *install_args[]          = { "pacman", "-S", "--noconfirm", "--needed", NULL };
   const char *update_args[]           = { "pacman", "-Syu", "--noconfirm", NULL };
   const char *remove_args[]           = { "pacman", "-Rs", "--noconfirm", NULL };
@@ -3398,7 +3749,18 @@ transaction_fiber (TransactionData *data)
                                    g_object_unref, (GDestroyNotify) g_error_free);
 
   aur_installs = g_ptr_array_new_with_free_func (g_object_unref);
-  installs = repository_entries (data->installs, aur_installs, errored);
+  /* (the apps from GitHub repositories apart: their own releases' files) */
+  {
+    g_autoptr (GPtrArray) packages = g_ptr_array_new_with_free_func (g_object_unref);
+
+    for (guint i = 0; data->installs != NULL && i < data->installs->len; i++)
+      {
+        BzPacmanEntry *entry = g_ptr_array_index (data->installs, i);
+
+        g_ptr_array_add (bz_pacman_entry_is_github (entry) ? github_installs : packages, g_object_ref (entry));
+      }
+    installs = repository_entries (packages, aur_installs, errored);
+  }
   aur_updates = g_ptr_array_new_with_free_func (g_object_unref);
   /* (the AppImages' apart: they are the user's files, no package's) */
   appimage_updates = g_ptr_array_new_with_free_func (g_object_unref);
@@ -3409,7 +3771,10 @@ transaction_fiber (TransactionData *data)
       {
         BzPacmanEntry *entry = g_ptr_array_index (data->updates, i);
 
-        g_ptr_array_add (bz_pacman_entry_is_appimage (entry) ? appimage_updates : packages, g_object_ref (entry));
+        g_ptr_array_add (bz_pacman_entry_is_appimage (entry)  ? appimage_updates
+                         : bz_pacman_entry_is_github (entry) ? github_updates
+                                                             : packages,
+                         g_object_ref (entry));
       }
     updates = repository_entries (packages, aur_updates, errored);
   }
@@ -3419,7 +3784,10 @@ transaction_fiber (TransactionData *data)
     {
       BzPacmanEntry *entry = g_ptr_array_index (data->removals, i);
 
-      g_ptr_array_add (bz_pacman_entry_is_appimage (entry) ? appimages : removals, g_object_ref (entry));
+      g_ptr_array_add (bz_pacman_entry_is_appimage (entry)  ? appimages
+                       : bz_pacman_entry_is_github (entry) ? github_removals
+                                                           : removals,
+                       g_object_ref (entry));
     }
 
   run_operation (data, installs, install_cmd, BZ_BACKEND_NOTIFICATION_KIND_INSTALL_DONE, _ ("Installing"), errored);
@@ -3430,6 +3798,7 @@ transaction_fiber (TransactionData *data)
   run_operation (data, removals, remove_cmd, BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE, _ ("Removing"), errored);
   remove_appimages (data, appimages, errored);
   update_appimages (data, appimage_updates, errored);
+  run_github (data, github_installs, github_updates, github_removals, errored);
 
   return dex_future_new_take_boxed (G_TYPE_HASH_TABLE, g_steal_pointer (&errored));
 }
@@ -3799,6 +4168,8 @@ bz_pacman_instance_dispose (GObject *object)
   g_clear_pointer (&self->appimages, g_hash_table_unref);
   g_clear_pointer (&self->appimage_updates, g_hash_table_unref);
   g_clear_pointer (&self->appimage_checked, g_hash_table_unref);
+  g_clear_pointer (&self->github_updates, g_hash_table_unref);
+  g_clear_pointer (&self->github_checked, g_hash_table_unref);
   g_mutex_clear (&self->appimage_mutex);
 
   G_OBJECT_CLASS (bz_pacman_instance_parent_class)->dispose (object);
@@ -3823,6 +4194,8 @@ bz_pacman_instance_init (BzPacmanInstance *self)
   g_mutex_init (&self->appimage_mutex);
   self->appimage_updates = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) bz_appimage_update_free);
   self->appimage_checked = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+  self->github_updates   = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, (GDestroyNotify) bz_github_release_free);
+  self->github_checked   = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
   {
     g_autoptr (GPtrArray) files = list_appimages ();
     g_autofree char *dir        = bz_appimage_dir ();
@@ -3848,6 +4221,50 @@ gboolean
 bz_pacman_instance_has_aur (void)
 {
   return package_manager () == PM_PACMAN;
+}
+
+const char *
+bz_pacman_instance_native_format (void)
+{
+  switch (package_manager ())
+    {
+    case PM_PACMAN:
+      return "pacman";
+    case PM_APT:
+      return "apt";
+    case PM_DNF:
+      return "dnf";
+    case PM_ZYPPER:
+      return "zypper";
+    case PM_NONE:
+    default:
+      return NULL;
+    }
+}
+
+BzEntry *
+bz_pacman_instance_github_entry_new (const BzGithubRelease *release,
+                                     const BzGithubAsset   *asset,
+                                     gboolean               prerelease)
+{
+  g_autoptr (BzGithubApp) app = g_new0 (BzGithubApp, 1);
+  BzEntry                *entry = NULL;
+
+  app->owner       = g_strdup (release->owner);
+  app->repo        = g_strdup (release->repo);
+  app->kind        = asset->kind;
+  app->prerelease  = prerelease;
+  app->tag         = g_strdup (release->tag);
+  app->description = g_strdup (release->description);
+  app->html_url    = g_strdup (release->html_url);
+  entry            = github_entry (app);
+  if (entry == NULL)
+    return NULL;
+  g_object_set_data_full (G_OBJECT (entry), "flamingo-github-release", github_release_copy (release),
+                          (GDestroyNotify) bz_github_release_free);
+  g_object_set_data_full (G_OBJECT (entry), "flamingo-github-asset", g_strdup (asset->name), g_free);
+  g_object_set_data (G_OBJECT (entry), "flamingo-github-prerelease", GINT_TO_POINTER (prerelease));
+  return entry;
 }
 
 BzPacmanInstance *

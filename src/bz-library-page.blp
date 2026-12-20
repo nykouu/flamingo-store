@@ -13,10 +13,26 @@ template $BzLibraryPage: Adw.Bin {
       maximum-size: 375;
       visible: bind template.has-apps;
 
-      child: $BzSearchBar search_bar {
-        placeholder: _("Search installed apps");
-        search-activated => $search_text_activate(template);
-        search-changed => $search_text_changed(template);
+      child: Box {
+        spacing: 6;
+
+        $BzSearchBar search_bar {
+          hexpand: true;
+          placeholder: _("Search installed apps");
+          search-activated => $search_text_activate(template);
+          search-changed => $search_text_changed(template);
+        }
+
+        Button {
+          icon-name: "list-add-symbolic";
+          tooltip-text: _("Install from Repository…");
+          valign: center;
+          clicked => $github_install_cb(template);
+
+          styles [
+            "flat",
+          ]
+        }
       };
     }
 
@@ -31,6 +47,16 @@ template $BzLibraryPage: Adw.Bin {
           icon-name: "library-symbolic";
           title: _("No Apps Found");
           description: "";
+
+          child: Button {
+            styles [
+              "pill",
+            ]
+            halign: center;
+            label: _("Install from Repository…");
+
+            clicked => $github_install_cb(template);
+          };
         };
       }
 

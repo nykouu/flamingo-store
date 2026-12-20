@@ -63,6 +63,9 @@ bz_pacman_entry_is_aur (BzPacmanEntry *self);
 gboolean
 bz_pacman_entry_is_appimage (BzPacmanEntry *self);
 
+gboolean
+bz_pacman_entry_is_github (BzPacmanEntry *self);
+
 /* ~/Applications, where the AppImages are */
 char *
 bz_appimage_dir (void);

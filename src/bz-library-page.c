@@ -21,6 +21,7 @@
 #include <glib/gi18n.h>
 
 #include "bz-entry-group.h"
+#include "bz-github-install-dialog.h"
 #include "bz-installed-tile.h"
 #include "bz-library-page.h"
 #include "bz-search-bar.h"
@@ -318,6 +319,14 @@ global_search_cb (BzLibraryPage *self,
   gtk_editable_set_text (GTK_EDITABLE (self->search_bar), "");
 }
 
+/* Install from Repository: a GitHub repository's release, followed */
+static void
+github_install_cb (BzLibraryPage *self,
+                   GtkButton     *button)
+{
+  adw_dialog_present (bz_github_install_dialog_new (self->state), GTK_WIDGET (self));
+}
+
 static int
 sort_func (BzEntryGroup  *a,
            BzEntryGroup  *b,
@@ -433,6 +442,7 @@ bz_library_page_class_init (BzLibraryPageClass *klass)
   gtk_widget_class_bind_template_callback (widget_class, clear_tasks_cb);
   gtk_widget_class_bind_template_callback (widget_class, updates_card_update_cb);
   gtk_widget_class_bind_template_callback (widget_class, global_search_cb);
+  gtk_widget_class_bind_template_callback (widget_class, github_install_cb);
   gtk_widget_class_bind_template_callback (widget_class, sort_changed_cb);
 }
 
