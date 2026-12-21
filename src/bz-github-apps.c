@@ -1516,7 +1516,39 @@ install_archive (const char        *file,
   return TRUE;
 }
 
-/* The owner's picture, as the app's icon when it brings none of its own */
+/* Whether the owner is the project (its organization's picture is then its
+ * logo): their names alike, letters and digits alone and case aside, one the
+ * start of the other (zed-industries/zed), or most of them the same; a
+ * person's picture is not an app's icon (ssserch/Kaint) */
+static gboolean
+owner_is_project (const char *owner,
+                  const char *repo)
+{
+  g_autoptr (GString) a = g_string_new (NULL);
+  g_autoptr (GString) b = g_string_new (NULL);
+
+  for (const char *s = owner; s != NULL && *s != '\0'; s++)
+    if (g_ascii_isalnum (*s))
+      g_string_append_c (a, g_ascii_tolower (*s));
+  for (const char *s = repo; s != NULL && *s != '\0'; s++)
+    if (g_ascii_isalnum (*s))
+      g_string_append_c (b, g_ascii_tolower (*s));
+  if (a->len < 3 || b->len < 3)
+    return a->len > 0 && g_strcmp0 (a->str, b->str) == 0;
+  if (g_str_has_prefix (a->str, b->str) || g_str_has_prefix (b->str, a->str))
+    return TRUE;
+  /* (or most of the shorter one, five letters at least: obsidianmd/obsidian-releases) */
+  {
+    gsize same = 0;
+
+    while (same < a->len && same < b->len && a->str[same] == b->str[same])
+      same++;
+    return same >= 5 && same * 4 >= MIN (a->len, b->len) * 3;
+  }
+}
+
+/* The owner's picture, as the app's icon when it brings none of its own and
+ * the owner is the project (owner_is_project) */
 static char *
 fetch_avatar (SoupSession     *session,
               const char      *url,
@@ -1632,7 +1664,7 @@ bz_github_install (SoupSession           *session,
   g_unlink (file);
   if (!ok)
     return NULL;
-  if (app->icon == NULL)
+  if (app->icon == NULL && owner_is_project (release->owner, release->repo))
     app->icon = fetch_avatar (session, release->avatar_url, release->owner, cancellable);
   if (!bz_github_apps_put (app, error))
     return NULL;

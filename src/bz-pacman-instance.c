@@ -3367,6 +3367,9 @@ remove_appimages (TransactionData *data,
 
       bz_backend_transaction_op_payload_set_entry (op, BZ_ENTRY (entry));
       bz_backend_transaction_op_payload_set_name (op, bz_pacman_entry_get_name (entry));
+      /* (told first, then how it goes: an operation first heard of at its
+       * end is taken as begun and never ended, and shown as cancelled) */
+      send_op (data, op, 0.0, NULL);
       send_op (data, op, 0.0, _ ("Removing"));
 
       /* (only a file in ~/Applications, never through a link elsewhere) */
@@ -3461,6 +3464,7 @@ update_appimages (TransactionData *data,
 
       bz_backend_transaction_op_payload_set_entry (op, BZ_ENTRY (entry));
       bz_backend_transaction_op_payload_set_name (op, file);
+      send_op (data, op, 0.0, NULL);
       send_op (data, op, 0.0, _ ("Updating"));
 
       if (session == NULL)
@@ -3584,6 +3588,7 @@ run_github (TransactionData *data,
           if (w == 2)
             {
               done = BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE;
+              send_op (data, op, 0.0, NULL);
               send_op (data, op, 0.0, _ ("Removing"));
               if (was == NULL)
                 g_set_error (&local_error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, _ ("%s is not installed"), key);
@@ -3595,6 +3600,7 @@ run_github (TransactionData *data,
               const BzGithubAsset *asset      = NULL;
               gboolean             prerelease = was != NULL ? was->prerelease : FALSE;
 
+              send_op (data, op, 0.0, NULL);
               send_op (data, op, 0.0, w == 0 ? _ ("Installing") : _ ("Updating"));
               if (w == 0)
                 {
