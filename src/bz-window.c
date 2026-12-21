@@ -35,6 +35,7 @@
 #include "bz-full-view.h"
 #include "hooks.h"
 #include "io.h"
+#include "bz-github-install-dialog.h"
 #include "bz-library-page.h"
 #include "bz-progress-bar.h"
 #include "bz-screenshot-page.h"
@@ -245,6 +246,14 @@ review_updates_fiber (ReviewUpdatesData *data)
   if (kept->len > 0)
     schedule_updates (self, kept);
   return dex_future_new_true ();
+}
+
+/* Install from Repository (Flamingo Store's: the header bar's top left) */
+static void
+github_install_cb (BzWindow  *self,
+                   GtkButton *button)
+{
+  adw_dialog_present (bz_github_install_dialog_new (self->state), GTK_WIDGET (self));
 }
 
 static void
@@ -905,6 +914,7 @@ bz_window_class_init (BzWindowClass *klass)
   gtk_widget_class_bind_template_child (widget_class, BzWindow, drop_target);
   gtk_widget_class_bind_template_callback (widget_class, list_length);
   gtk_widget_class_bind_template_callback (widget_class, update_cb);
+  gtk_widget_class_bind_template_callback (widget_class, github_install_cb);
   gtk_widget_class_bind_template_callback (widget_class, page_toggled_cb);
   gtk_widget_class_bind_template_callback (widget_class, breakpoint_apply_cb);
   gtk_widget_class_bind_template_callback (widget_class, breakpoint_unapply_cb);

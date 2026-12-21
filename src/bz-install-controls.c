@@ -24,6 +24,8 @@
 
 #include <bge.h>
 
+#include "bz-flatpak-entry.h"
+#include "bz-github-apps.h"
 #include "bz-install-controls.h"
 #include "bz-pacman-entry.h"
 #include "bz-entry-selection-row.h"
@@ -62,6 +64,7 @@ struct _BzInstallControls
   GtkWidget *source_button;
   GtkWidget *source_popover;
   GtkWidget *source_list;
+  GtkWidget *installed_label;
 };
 
 G_DEFINE_FINAL_TYPE (BzInstallControls, bz_install_controls, GTK_TYPE_BOX)
@@ -94,6 +97,7 @@ static void
 ensure_draw_css (BzInstallControls *self);
 
 static void update_install_label (BzInstallControls *self);
+static void group_installed_changed (BzInstallControls *self);
 #define tracker_active_changed update_install_label
 
 static void
@@ -310,6 +314,77 @@ fill_source_list (BzInstallControls *self)
     }
 }
 
+/* What an installed entry is installed as: "Flatpak from Flathub",
+ * "AUR Package", "AppImage from GitHub"… */
+static char *
+installed_as (BzInstallControls *self,
+              BzEntry           *entry)
+{
+  g_autofree char *from = source_title (self, entry);
+
+  if (BZ_IS_FLATPAK_ENTRY (entry))
+    {
+      if (bz_flatpak_entry_is_bundle (BZ_FLATPAK_ENTRY (entry)) || from == NULL)
+        return g_strdup (_ ("Flatpak"));
+      /* Translators: what an app is installed as: "Flatpak from Flathub" */
+      return g_strdup_printf (_ ("Flatpak from %s"), from);
+    }
+  if (BZ_IS_PACMAN_ENTRY (entry))
+    {
+      BzPacmanEntry *p = BZ_PACMAN_ENTRY (entry);
+
+      if (bz_pacman_entry_is_github (p))
+        {
+          g_autoptr (BzGithubApp) app = bz_github_apps_find (bz_pacman_entry_get_name (p));
+
+          if (app == NULL)
+            return g_strdup (_ ("From GitHub"));
+          /* (a Windows program: in Bottles, or in a Wine container) */
+          if (app->kind == BZ_GITHUB_KIND_WINDOWS)
+            return g_strdup (g_strcmp0 (app->wine, "wine") == 0 ? _ ("Windows Program in Wine, from GitHub")
+                                                                : _ ("Windows Program in Bottles, from GitHub"));
+          /* Translators: "AppImage from GitHub" */
+          return g_strdup_printf (_ ("%s from GitHub"), bz_github_kind_label (app->kind));
+        }
+      if (bz_pacman_entry_is_appimage (p))
+        return g_strdup (_ ("AppImage"));
+      if (bz_pacman_entry_is_aur (p))
+        {
+          const char *variant = bz_pacman_variant_label (bz_pacman_entry_get_name (p));
+
+          /* Translators: an AUR package of a kind: "AUR Package, Git" */
+          return variant != NULL ? g_strdup_printf (_ ("AUR Package, %s"), variant) : g_strdup (_ ("AUR Package"));
+        }
+      /* Translators: a package of the system's own repositories: "System Package from extra" */
+      return from != NULL ? g_strdup_printf (_ ("System Package from %s"), from) : g_strdup (_ ("System Package"));
+    }
+  return NULL;
+}
+
+static void
+update_installed_label (BzInstallControls *self,
+                        GListModel        *all)
+{
+  g_autoptr (GString) text = g_string_new (NULL);
+
+  for (guint i = 0; all != NULL && i < g_list_model_get_n_items (all); i++)
+    {
+      g_autoptr (BzEntry) entry = g_list_model_get_item (all, i);
+      g_autofree char *as       = NULL;
+
+      if (!bz_entry_is_installed (entry))
+        continue;
+      as = installed_as (self, entry);
+      if (as == NULL || strstr (text->str, as) != NULL)
+        continue;
+      if (text->len > 0)
+        g_string_append (text, "\n");
+      g_string_append (text, as);
+    }
+  gtk_label_set_text (GTK_LABEL (self->installed_label), text->str);
+  gtk_widget_set_visible (self->installed_label, text->len > 0);
+}
+
 static int
 cmp_sources (BzEntry *a,
              BzEntry *b)
@@ -331,6 +406,7 @@ sources_loaded (DexFuture *future,
   if (value == NULL || !G_VALUE_HOLDS_OBJECT (value))
     return NULL;
   all = g_value_get_object (value);
+  update_installed_label (self, G_LIST_MODEL (all));
 
   g_clear_object (&self->sources);
   self->sources = g_list_store_new (BZ_TYPE_ENTRY);
@@ -370,7 +446,10 @@ load_sources (BzInstallControls *self)
   g_clear_object (&self->sources);
   update_install_label (self);
   if (self->group == NULL)
-    return;
+    {
+      gtk_widget_set_visible (self->installed_label, FALSE);
+      return;
+    }
 
   self->sources_future = dex_future_then (
       bz_entry_group_dup_all_into_store (self->group),
@@ -644,6 +723,8 @@ bz_install_controls_dispose (GObject *object)
         on_all_trackers_changed,
         self);
 
+  if (self->group != NULL)
+    g_signal_handlers_disconnect_by_func (self->group, group_installed_changed, self);
   g_clear_object (&self->group);
   g_clear_object (&self->state);
   g_clear_object (&self->settings);
@@ -805,6 +886,7 @@ bz_install_controls_class_init (BzInstallControlsClass *klass)
   bz_widget_class_bind_all_util_callbacks (widget_class);
 
   gtk_widget_class_bind_template_child (widget_class, BzInstallControls, open_button);
+  gtk_widget_class_bind_template_child (widget_class, BzInstallControls, installed_label);
   gtk_widget_class_bind_template_child (widget_class, BzInstallControls, update_button);
   gtk_widget_class_bind_template_child (widget_class, BzInstallControls, animated_button);
   gtk_widget_class_bind_template_child (widget_class, BzInstallControls, source_button);
@@ -854,6 +936,12 @@ bz_install_controls_init (BzInstallControls *self)
       BGE_WDGT_RENDERER (self->animated_button), "lbl-install");
 }
 
+static void
+group_installed_changed (BzInstallControls *self)
+{
+  load_sources (self);
+}
+
 GtkWidget *
 bz_install_controls_new (void)
 {
@@ -899,9 +987,15 @@ bz_install_controls_set_entry_group (BzInstallControls *self,
   if (self->group == group)
     return;
 
+  if (self->group != NULL)
+    g_signal_handlers_disconnect_by_func (self->group, group_installed_changed, self);
   g_clear_object (&self->group);
   if (group != NULL)
-    self->group = g_object_ref (group);
+    {
+      self->group = g_object_ref (group);
+      /* (installed or removed here: what it is installed as, again) */
+      g_signal_connect_swapped (group, "notify::removable", G_CALLBACK (group_installed_changed), self);
+    }
 
   g_object_notify_by_pspec (G_OBJECT (self), props[PROP_ENTRY_GROUP]);
 

@@ -30,13 +30,17 @@
  * ~/Applications with Flamingo Files' menu entry (teku-*.desktop), the
  * Flatpak for the user, the package with the system's package manager
  * (asking for the password), an archive in a folder of ~/Applications with
- * a menu entry of its own.
+ * a menu entry of its own; a Windows program in a Wine container of its
+ * own (a bottle of Bottles when Bottles is installed, else a Wine prefix in
+ * $XDG_DATA_HOME/flamingo-store/wine), set up as a program or as a game,
+ * with a menu entry that opens it there.
  */
 
 #include "config.h"
 
 #include <errno.h>
 #include <flatpak.h>
+#include <gio/gdesktopappinfo.h>
 #include <glib/gi18n.h>
 #include <glib/gstdio.h>
 #include <json-glib/json-glib.h>
@@ -48,7 +52,7 @@
 /* ------------------------------------------------------------------ */
 /* kinds */
 
-static const char *kind_names[] = { "none", "appimage", "flatpak", "native", "archive" };
+static const char *kind_names[] = { "none", "appimage", "flatpak", "native", "archive", "windows" };
 
 const char *
 bz_github_kind_to_string (BzGithubKind kind)
@@ -78,6 +82,8 @@ bz_github_kind_label (BzGithubKind kind)
       return _ ("System Package");
     case BZ_GITHUB_KIND_ARCHIVE:
       return _ ("Archive");
+    case BZ_GITHUB_KIND_WINDOWS:
+      return _ ("Windows Program");
     case BZ_GITHUB_KIND_NONE:
     default:
       return _ ("Other");
@@ -129,6 +135,9 @@ bz_github_app_free (BzGithubApp *app)
   g_free (app->icon);
   g_free (app->installed);
   g_free (app->menu);
+  g_free (app->wine);
+  g_free (app->bottle);
+  g_free (app->program);
   g_free (app);
 }
 
@@ -149,6 +158,10 @@ bz_github_app_copy (const BzGithubApp *app)
   copy->icon        = g_strdup (app->icon);
   copy->installed   = g_strdup (app->installed);
   copy->menu        = g_strdup (app->menu);
+  copy->wine        = g_strdup (app->wine);
+  copy->bottle      = g_strdup (app->bottle);
+  copy->program     = g_strdup (app->program);
+  copy->game        = app->game;
   return copy;
 }
 
@@ -272,7 +285,7 @@ bz_github_classify (const char *name,
 {
   static const char *skip_suffix[] = {
     ".sha1", ".sha256", ".sha512", ".sha256sum", ".sha512sum", ".md5", ".sig", ".asc", ".minisig", ".pem",
-    ".cert", ".zsync", ".blockmap", ".sbom", ".spdx", ".json", ".txt", ".yml", ".yaml", ".exe", ".msi",
+    ".cert", ".zsync", ".blockmap", ".sbom", ".spdx", ".json", ".txt", ".yml", ".yaml",
     ".msix", ".appx", ".dmg", ".pkg", ".apk", ".aab", ".ipa", ".snap", ".src.rpm", ".nupkg", ".whl", NULL
   };
   static const char *other_os[] = { "windows", "win", "win32", "win64", "macos", "mac", "darwin", "osx",
@@ -297,6 +310,29 @@ bz_github_classify (const char *name,
   if (strstr (lower, "source") != NULL || has_word (lower, "src") || has_word (lower, "debug") || has_word (lower, "dbgsym") ||
       has_word (lower, "web") || has_word (lower, "wasm"))
     return BZ_GITHUB_KIND_NONE;
+
+  /* (Windows': a program or its installer, or a .zip named for Windows; any
+   * of x86's run in Wine here, ARM's do not) */
+  {
+    static const char *windows[] = { "windows", "win", "win32", "win64", "portable", NULL };
+    static const char *not_x86[] = { "aarch64", "arm64", "arm", "armhf", "armv7", NULL };
+    gboolean exe = ends_with (lower, ".exe") || ends_with (lower, ".msi");
+    gboolean zip = FALSE;
+
+    for (guint i = 0; windows[i] != NULL && !zip; i++)
+      zip = (ends_with (lower, ".zip") || ends_with (lower, ".7z")) && has_word (lower, windows[i]) &&
+            !has_word (lower, "linux") && !has_word (lower, "macos") && !has_word (lower, "mac");
+    if (exe || zip)
+      {
+        if (g_str_has_prefix (machine, "arm") || g_strcmp0 (machine, "aarch64") == 0 ||
+            strstr (lower, "uninst") != NULL || has_word (lower, "symbols") || has_word (lower, "pdb"))
+          return BZ_GITHUB_KIND_NONE;
+        for (guint i = 0; not_x86[i] != NULL; i++)
+          if (has_word (lower, not_x86[i]))
+            return BZ_GITHUB_KIND_NONE;
+        return BZ_GITHUB_KIND_WINDOWS;
+      }
+  }
 
   /* (another processor's: named for one, and not for this one) */
   mine = machine_words (machine);
@@ -612,6 +648,10 @@ load_locked (void)
       app->icon        = dup_member (o, "icon");
       app->installed   = dup_member (o, "installed");
       app->menu        = dup_member (o, "menu");
+      app->wine        = dup_member (o, "wine");
+      app->bottle      = dup_member (o, "bottle");
+      app->program     = dup_member (o, "program");
+      app->game        = json_object_get_boolean_member_with_default (o, "game", FALSE);
       if (!good_name (app->owner) || !good_name (app->repo) || app->kind == BZ_GITHUB_KIND_NONE)
         {
           bz_github_app_free (app);
@@ -675,6 +715,14 @@ save_locked (GPtrArray *apps,
       STR ("icon", app->icon);
       STR ("installed", app->installed);
       STR ("menu", app->menu);
+      if (app->kind == BZ_GITHUB_KIND_WINDOWS)
+        {
+          STR ("wine", app->wine);
+          STR ("bottle", app->bottle);
+          STR ("program", app->program);
+          json_builder_set_member_name (builder, "game");
+          json_builder_add_boolean_value (builder, app->game);
+        }
       json_builder_end_object (builder);
     }
   json_builder_end_array (builder);
@@ -1003,6 +1051,31 @@ one_line (const char *s)
   return g_strstrip (g_string_free (g_steal_pointer (&out), FALSE));
 }
 
+/* A menu entry; @exec as its Exec is (quoted already) */
+static gboolean
+write_menu_exec (const char *file,
+                 const char *name,
+                 const char *exec,
+                 const char *icon,
+                 const char *categories,
+                 const char *mark,
+                 GError    **error)
+{
+  g_autofree char *dir     = menu_dir ();
+  g_autofree char *path    = g_build_filename (dir, file, NULL);
+  g_autofree char *shown   = one_line (name);
+  g_autofree char *text    = NULL;
+
+  g_mkdir_with_parents (dir, 0755);
+  text = g_strdup_printf ("[Desktop Entry]\nType=Application\nName=%s\nExec=%s\nIcon=%s\nTerminal=false\n"
+                          "Categories=%s\n%s\n",
+                          shown, exec, icon != NULL ? icon : "application-x-executable", categories, mark);
+  if (!g_file_set_contents (path, text, -1, error))
+    return FALSE;
+  refresh_menu ();
+  return TRUE;
+}
+
 static gboolean
 write_menu (const char *file,
             const char *name,
@@ -1011,20 +1084,10 @@ write_menu (const char *file,
             const char *mark,
             GError    **error)
 {
-  g_autofree char *dir     = menu_dir ();
-  g_autofree char *path    = g_build_filename (dir, file, NULL);
-  g_autofree char *quoted  = exec_quote (exec);
-  g_autofree char *shown   = one_line (name);
-  g_autofree char *text    = NULL;
+  g_autofree char *quoted = exec_quote (exec);
+  g_autofree char *line   = g_strdup_printf ("%s %%U", quoted);
 
-  g_mkdir_with_parents (dir, 0755);
-  text = g_strdup_printf ("[Desktop Entry]\nType=Application\nName=%s\nExec=%s %%U\nIcon=%s\nTerminal=false\n"
-                          "Categories=Utility;\n%s\n",
-                          shown, quoted, icon != NULL ? icon : "application-x-executable", mark);
-  if (!g_file_set_contents (path, text, -1, error))
-    return FALSE;
-  refresh_menu ();
-  return TRUE;
+  return write_menu_exec (file, name, line, icon, "Utility;", mark, error);
 }
 
 /* The menu-safe ID of a file name (Flamingo Files' and Teku's): "Foo
@@ -1516,6 +1579,757 @@ install_archive (const char        *file,
   return TRUE;
 }
 
+/* ------------------------------------------------------------------ */
+/* Windows programs, in Wine */
+
+#define BOTTLES_ID "com.usebottles.bottles"
+
+/* (installed for this user or for everyone) */
+static gboolean
+bottles_flatpak_installed (void)
+{
+  g_autofree char *user   = g_build_filename (g_get_user_data_dir (), "flatpak", "app", BOTTLES_ID, "current", NULL);
+  const char      *system = "/var/lib/flatpak/app/" BOTTLES_ID "/current";
+
+  return g_file_test (user, G_FILE_TEST_EXISTS) || g_file_test (system, G_FILE_TEST_EXISTS);
+}
+
+const char *
+bz_github_wine_runtime (void)
+{
+  g_autofree char *cli  = g_find_program_in_path ("bottles-cli");
+  g_autofree char *wine = NULL;
+
+  if (bottles_flatpak_installed ())
+    return "bottles-flatpak";
+  if (cli != NULL)
+    return "bottles";
+  wine = g_find_program_in_path ("wine");
+  return wine != NULL ? "wine" : NULL;
+}
+
+/* Bottles' own folder: its bottles and runners are in it */
+static char *
+bottles_data (const char *wine)
+{
+  if (g_strcmp0 (wine, "bottles-flatpak") == 0)
+    return g_build_filename (g_get_home_dir (), ".var", "app", BOTTLES_ID, "data", "bottles", NULL);
+  return g_build_filename (g_get_user_data_dir (), "bottles", NULL);
+}
+
+/* Where Flamingo Store's own Wine prefixes are, without Bottles */
+static char *
+prefixes_dir (void)
+{
+  return g_build_filename (g_get_user_data_dir (), "flamingo-store", "wine", NULL);
+}
+
+/* bottles-cli and its arguments, as Bottles is installed */
+static GPtrArray *
+bottles_argv (const char *wine)
+{
+  GPtrArray *argv = g_ptr_array_new_with_free_func (g_free);
+
+  if (g_strcmp0 (wine, "bottles-flatpak") == 0)
+    {
+      g_ptr_array_add (argv, g_strdup ("flatpak"));
+      g_ptr_array_add (argv, g_strdup ("run"));
+      g_ptr_array_add (argv, g_strdup ("--command=bottles-cli"));
+      g_ptr_array_add (argv, g_strdup (BOTTLES_ID));
+    }
+  else
+    g_ptr_array_add (argv, g_strdup ("bottles-cli"));
+  return argv;
+}
+
+/* A container's name: letters, digits and '-' ("Kaint", "Some-App") */
+static char *
+container_name (const char *title)
+{
+  g_autoptr (GString) out = g_string_new (NULL);
+
+  for (const char *c = title; c != NULL && *c != '\0'; c++)
+    if (g_ascii_isalnum (*c))
+      g_string_append_c (out, *c);
+    else if (out->len > 0 && out->str[out->len - 1] != '-')
+      g_string_append_c (out, '-');
+  while (out->len > 0 && out->str[out->len - 1] == '-')
+    g_string_truncate (out, out->len - 1);
+  if (out->len == 0)
+    g_string_append (out, "App");
+  return g_string_free (g_steal_pointer (&out), FALSE);
+}
+
+/* A bottle's runner (its bottle.yml's "Runner: soda-11.0-10"), or NULL */
+static char *
+bottle_runner (const char *bottle_dir)
+{
+  g_autofree char *yml  = g_build_filename (bottle_dir, "bottle.yml", NULL);
+  g_autofree char *text = NULL;
+  g_auto (GStrv) lines  = NULL;
+
+  if (!g_file_get_contents (yml, &text, NULL, NULL))
+    return NULL;
+  lines = g_strsplit (text, "\n", -1);
+  for (guint i = 0; lines[i] != NULL; i++)
+    if (g_str_has_prefix (lines[i], "Runner:"))
+      {
+        g_autofree char *v = g_strstrip (g_strdup (lines[i] + strlen ("Runner:")));
+
+        if (*v == '"' || *v == '\'')
+          {
+            memmove (v, v + 1, strlen (v));
+            if (*v != '\0')
+              v[strlen (v) - 1] = '\0';
+          }
+        return *v != '\0' ? g_steal_pointer (&v) : NULL;
+      }
+  return NULL;
+}
+
+/* Whether a Windows .exe is an installer: named so, or made by one of the
+ * installer makers (their names are in it) */
+static gboolean
+windows_installer (const char *file,
+                   const char *asset_name)
+{
+  static const char *words[] = { "setup", "install", "installer", NULL };
+  static const char *makers[] = { "Inno Setup", "Nullsoft", "NSIS Error", "InstallShield", "WiX Toolset",
+                                  "Squirrel", "Advanced Installer", NULL };
+  g_autofree char *lower = g_ascii_strdown (asset_name, -1);
+  g_autofree char *head  = NULL;
+  gsize            len   = 0;
+  FILE            *f     = NULL;
+
+  if (g_str_has_suffix (lower, ".msi"))
+    return TRUE;
+  for (guint i = 0; words[i] != NULL; i++)
+    if (strstr (lower, words[i]) != NULL)
+      return TRUE;
+  /* (the first 4 MB: where the makers sign their stub) */
+  f = g_fopen (file, "rb");
+  if (f == NULL)
+    return FALSE;
+  head = g_malloc (4 << 20);
+  len  = fread (head, 1, 4 << 20, f);
+  fclose (f);
+  for (guint i = 0; makers[i] != NULL; i++)
+    {
+      gsize n = strlen (makers[i]);
+
+      for (gsize at = 0; at + n <= len; at++)
+        if (head[at] == makers[i][0] && memcmp (head + at, makers[i], n) == 0)
+          return TRUE;
+    }
+  return FALSE;
+}
+
+/* Runs @file (an installer, or wineboot when NULL) in the prefix with this
+ * Wine and waits until everything it started has ended (wineserver -w):
+ * inside Bottles' sandbox for its runners */
+static gboolean
+wine_run (const char   *wine_kind,
+          const char   *prefix,
+          const char   *wine,
+          const char   *wineserver,
+          const char   *file,
+          gboolean      msi,
+          GCancellable *cancellable,
+          GError      **error)
+{
+  /* (the installer's own menu entries are not made: ours is) */
+  const char *script =
+      "export WINEPREFIX=\"$1\" WINEDEBUG=-all WINEDLLOVERRIDES=\"winemenubuilder.exe=d\"\n"
+      "if [ -z \"$4\" ]; then \"$2\" wineboot -u\n"
+      "else cd \"${4%/*}\" || exit 1\n"
+      "  if [ \"$5\" = msi ]; then \"$2\" msiexec /i \"$4\"; else \"$2\" \"$4\"; fi\n"
+      "fi\n"
+      "\"$3\" -w\n";
+  g_autoptr (GPtrArray) argv = g_ptr_array_new ();
+  g_autofree char *out       = NULL;
+
+  if (g_strcmp0 (wine_kind, "bottles-flatpak") == 0)
+    {
+      g_ptr_array_add (argv, (char *) "flatpak");
+      g_ptr_array_add (argv, (char *) "run");
+      g_ptr_array_add (argv, (char *) "--command=sh");
+      g_ptr_array_add (argv, (char *) BOTTLES_ID);
+    }
+  else
+    g_ptr_array_add (argv, (char *) "sh");
+  g_ptr_array_add (argv, (char *) "-c");
+  g_ptr_array_add (argv, (char *) script);
+  g_ptr_array_add (argv, (char *) "sh");
+  g_ptr_array_add (argv, (char *) prefix);
+  g_ptr_array_add (argv, (char *) wine);
+  g_ptr_array_add (argv, (char *) wineserver);
+  g_ptr_array_add (argv, (char *) (file != NULL ? file : ""));
+  g_ptr_array_add (argv, (char *) (msi ? "msi" : ""));
+  g_ptr_array_add (argv, NULL);
+  /* (an installer waits for the person going through it: hours at most) */
+  return run ((const char *const *) argv->pdata, NULL, 60 * 60 * 6, &out, cancellable, error);
+}
+
+/* Shortcuts an installer made in the prefix's Start Menu and desktops */
+static void
+find_shortcuts (const char *dir,
+                int         depth,
+                GPtrArray  *found)
+{
+  g_autoptr (GDir) d = g_dir_open (dir, 0, NULL);
+  const char      *name = NULL;
+
+  while (d != NULL && (name = g_dir_read_name (d)) != NULL)
+    {
+      g_autofree char *path  = g_build_filename (dir, name, NULL);
+      g_autofree char *lower = g_ascii_strdown (name, -1);
+
+      if (g_file_test (path, G_FILE_TEST_IS_DIR))
+        {
+          if (depth < 4)
+            find_shortcuts (path, depth + 1, found);
+          continue;
+        }
+      if (!g_str_has_suffix (lower, ".lnk") || strstr (lower, "unins") != NULL || strstr (lower, "setup") != NULL ||
+          strstr (lower, "install") != NULL || strstr (lower, "readme") != NULL || strstr (lower, "help") != NULL ||
+          strstr (lower, "website") != NULL || strstr (lower, "manual") != NULL)
+        continue;
+      g_ptr_array_add (found, g_steal_pointer (&path));
+    }
+}
+
+/* How well a name is the app's: 2 the repository's or title's, 1 a part of
+ * it, 0 none */
+static int
+name_rank (const char *name,
+           const char *repo,
+           const char *title)
+{
+  g_autofree char *lower  = g_ascii_strdown (name, -1);
+  g_autofree char *lrepo  = g_ascii_strdown (repo, -1);
+  g_autofree char *ltitle = g_ascii_strdown (title != NULL ? title : repo, -1);
+  g_autofree char *stem   = g_strdup (lower);
+  char            *dot    = strrchr (stem, '.');
+
+  if (dot != NULL)
+    *dot = '\0';
+  if (g_strcmp0 (stem, lrepo) == 0 || g_strcmp0 (stem, ltitle) == 0)
+    return 2;
+  return strstr (lower, lrepo) != NULL || strstr (lower, ltitle) != NULL ? 1 : 0;
+}
+
+/* The program in a folder of Windows files: an .exe named as the app, or
+ * else the biggest that is not a helper */
+static void
+find_exe (const char *root,
+          const char *repo,
+          const char *title,
+          int         depth,
+          char      **best,
+          int        *best_rank,
+          goffset    *best_size)
+{
+  g_autoptr (GDir) d = g_dir_open (root, 0, NULL);
+  const char      *name = NULL;
+
+  while (d != NULL && (name = g_dir_read_name (d)) != NULL)
+    {
+      g_autofree char *path  = g_build_filename (root, name, NULL);
+      g_autofree char *lower = g_ascii_strdown (name, -1);
+      GStatBuf         st;
+      int              rank  = 0;
+
+      if (g_lstat (path, &st) != 0)
+        continue;
+      if (S_ISDIR (st.st_mode))
+        {
+          if (depth < 3)
+            find_exe (path, repo, title, depth + 1, best, best_rank, best_size);
+          continue;
+        }
+      if (!g_str_has_suffix (lower, ".exe") || strstr (lower, "unins") != NULL || strstr (lower, "setup") != NULL ||
+          strstr (lower, "crash") != NULL || strstr (lower, "update") != NULL || strstr (lower, "helper") != NULL ||
+          strstr (lower, "vc_redist") != NULL || strstr (lower, "dxsetup") != NULL)
+        continue;
+      rank = name_rank (name, repo, title);
+      if (rank > *best_rank || (rank == *best_rank && st.st_size > *best_size))
+        {
+          g_set_str (best, path);
+          *best_rank = rank;
+          *best_size = st.st_size;
+        }
+    }
+}
+
+/* The best of the shortcuts and programs found in a container */
+static char *
+pick_program (GPtrArray  *candidates,
+              const char *repo,
+              const char *title)
+{
+  char *best = NULL;
+  int   rank = -1;
+
+  for (guint i = 0; i < candidates->len; i++)
+    {
+      const char      *c    = g_ptr_array_index (candidates, i);
+      g_autofree char *base = g_path_get_basename (c);
+      int              r    = name_rank (base, repo, title);
+
+      if (r > rank)
+        best = (char *) c, rank = r;
+    }
+  return g_strdup (best);
+}
+
+/* The programs Bottles finds in a bottle (its own and the Start Menu's
+ * shortcuts: bottles-cli programs): their names */
+static GPtrArray *
+bottle_programs (const char   *wine,
+                 const char   *bottle,
+                 GCancellable *cancellable)
+{
+  g_autoptr (GPtrArray) argv    = bottles_argv (wine);
+  g_autoptr (JsonParser) parser = json_parser_new ();
+  g_autofree char *out          = NULL;
+  GPtrArray       *names        = g_ptr_array_new_with_free_func (g_free);
+  const char      *json         = NULL;
+  JsonNode        *root         = NULL;
+
+  g_ptr_array_insert (argv, argv->len, g_strdup ("--json"));
+  g_ptr_array_add (argv, g_strdup ("programs"));
+  g_ptr_array_add (argv, g_strdup ("-b"));
+  g_ptr_array_add (argv, g_strdup (bottle));
+  g_ptr_array_add (argv, NULL);
+  if (!run ((const char *const *) argv->pdata, NULL, 120, &out, cancellable, NULL) || out == NULL)
+    return names;
+  /* (its log comes first: the list is the line that starts with '[') */
+  for (json = out; json != NULL && *json != '['; json = strchr (json, '\n'), json = json != NULL ? json + 1 : NULL)
+    ;
+  if (json == NULL || !json_parser_load_from_data (parser, json, -1, NULL))
+    return names;
+  root = json_parser_get_root (parser);
+  if (root != NULL && JSON_NODE_HOLDS_ARRAY (root))
+    {
+      JsonArray *list = json_node_get_array (root);
+
+      for (guint i = 0; i < json_array_get_length (list); i++)
+        {
+          JsonObject *o    = json_array_get_object_element (list, i);
+          const char *name = o != NULL ? json_object_get_string_member_with_default (o, "name", NULL) : NULL;
+
+          if (name != NULL && *name != '\0')
+            g_ptr_array_add (names, g_strdup (name));
+        }
+    }
+  return names;
+}
+
+/* What runs a bottle's program, or the prefix's shortcut: a menu entry's Exec */
+static char *
+windows_exec (const BzGithubApp *app)
+{
+  g_autoptr (GString) exec = g_string_new (NULL);
+
+  if (g_strcmp0 (app->wine, "wine") == 0)
+    {
+      g_autofree char *pfx = exec_quote (app->installed);
+      g_autofree char *prg = exec_quote (app->program);
+
+      g_string_append_printf (exec, "env WINEPREFIX=%s wine start /unix %s", pfx, prg);
+    }
+  else
+    {
+      g_autoptr (GPtrArray) argv = bottles_argv (app->wine);
+
+      for (guint i = 0; i < argv->len; i++)
+        {
+          g_autofree char *q = exec_quote (g_ptr_array_index (argv, i));
+
+          g_string_append_printf (exec, "%s ", q);
+        }
+      {
+        g_autofree char *b = exec_quote (app->bottle);
+        g_autofree char *p = exec_quote (app->program);
+
+        g_string_append_printf (exec, "run -b %s -p %s", b, p);
+      }
+    }
+  return g_string_free (g_steal_pointer (&exec), FALSE);
+}
+
+static gboolean
+rm_rf (const char *path)
+{
+  const char *argv[] = { "rm", "-rf", "--", path, NULL };
+
+  return run (argv, NULL, 600, NULL, NULL, NULL);
+}
+
+/* A Windows program into its container: the container made (a bottle, set
+ * up as Bottles' Application or Gaming; or a Wine prefix, with DXVK and
+ * VKD3D for a game when winetricks is there), the installer run there (the
+ * person goes through it) or the program put in Program Files, and a menu
+ * entry that opens it there. An update runs the new installer in the same
+ * container, or puts the new files in place of the old. */
+static gboolean
+install_windows (const char        *file,
+                 const char        *asset_name,
+                 BzGithubApp       *app,
+                 const BzGithubApp *was,
+                 gboolean           game,
+                 Progress          *pr,
+                 GCancellable      *cancellable,
+                 GError           **error)
+{
+  const char      *wine       = was != NULL && was->wine != NULL ? was->wine : bz_github_wine_runtime ();
+  gboolean         bottles    = g_strcmp0 (wine, "bottles") == 0 || g_strcmp0 (wine, "bottles-flatpak") == 0;
+  g_autofree char *lower      = g_ascii_strdown (asset_name, -1);
+  g_autofree char *name       = NULL;
+  g_autofree char *dir        = NULL;
+  g_autofree char *wine_bin   = NULL;
+  g_autofree char *server_bin = NULL;
+  g_autofree char *program    = NULL;
+  g_autofree char *menu       = NULL;
+  g_autofree char *mark       = NULL;
+  g_autofree char *exec       = NULL;
+  gboolean         installer  = FALSE;
+  gboolean         archive    = g_str_has_suffix (lower, ".zip") || g_str_has_suffix (lower, ".7z");
+
+  if (wine == NULL)
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                   _ ("Windows programs need Bottles or Wine: install one of them, then try again"));
+      return FALSE;
+    }
+  if (was != NULL)
+    game = was->game;
+  app->game = game;
+  g_set_str (&app->wine, wine);
+
+  /* the container: the one it has, or a new one named after it */
+  if (was != NULL && was->installed != NULL && g_file_test (was->installed, G_FILE_TEST_IS_DIR))
+    {
+      dir  = g_strdup (was->installed);
+      name = g_strdup (was->bottle != NULL ? was->bottle : app->repo);
+    }
+  else
+    {
+      g_autofree char *home  = bottles ? bottles_data (wine) : prefixes_dir ();
+      g_autofree char *where = bottles ? g_build_filename (home, "bottles", NULL) : g_strdup (home);
+
+      name = container_name (app->title != NULL ? app->title : app->repo);
+      dir  = g_build_filename (where, name, NULL);
+      if (g_file_test (dir, G_FILE_TEST_EXISTS))
+        {
+          g_autofree char *other = g_strdup_printf ("%s-%s", name, app->owner);
+          g_autofree char *safe  = container_name (other);
+
+          g_free (name);
+          g_free (dir);
+          name = g_steal_pointer (&safe);
+          dir  = g_build_filename (where, name, NULL);
+          if (g_file_test (dir, G_FILE_TEST_EXISTS))
+            {
+              g_set_error (error, G_IO_ERROR, G_IO_ERROR_EXISTS, _ ("There is a Wine container called %s already"), name);
+              return FALSE;
+            }
+        }
+      tell (pr, 0.0, _ ("Setting Up Wine"));
+      if (bottles)
+        {
+          g_autoptr (GPtrArray) argv = bottles_argv (wine);
+          g_autofree char *out       = NULL;
+          g_autofree char *yml       = g_build_filename (dir, "bottle.yml", NULL);
+
+          g_ptr_array_add (argv, g_strdup ("new"));
+          g_ptr_array_add (argv, g_strdup ("--bottle-name"));
+          g_ptr_array_add (argv, g_strdup (name));
+          g_ptr_array_add (argv, g_strdup ("--environment"));
+          g_ptr_array_add (argv, g_strdup (game ? "gaming" : "application"));
+          g_ptr_array_add (argv, NULL);
+          /* (Bottles may fetch its runner and DXVK first) */
+          if (!run ((const char *const *) argv->pdata, NULL, 60 * 60, &out, cancellable, error))
+            return FALSE;
+          if (!g_file_test (yml, G_FILE_TEST_IS_REGULAR))
+            {
+              g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, _ ("Bottles did not make the bottle %s"), name);
+              return FALSE;
+            }
+        }
+      else
+        {
+          if (g_mkdir_with_parents (dir, 0755) != 0)
+            {
+              int err = errno;
+
+              g_set_error (error, G_IO_ERROR, g_io_error_from_errno (err), "%s: %s", dir, g_strerror (err));
+              return FALSE;
+            }
+          if (!wine_run (wine, dir, "wine", "wineserver", NULL, FALSE, cancellable, error))
+            {
+              rm_rf (dir);
+              return FALSE;
+            }
+          /* (a game: DirectX over Vulkan, as Bottles' Gaming has it) */
+          if (game && g_find_program_in_path ("winetricks") != NULL)
+            {
+              g_autofree char *env = g_strdup_printf ("WINEPREFIX=%s", dir);
+              const char *argv[]   = { "env", env, "winetricks", "-q", "dxvk", "vkd3d", NULL };
+
+              tell (pr, 0.0, _ ("Setting Up Wine for Games"));
+              if (!run (argv, NULL, 60 * 30, NULL, cancellable, NULL))
+                g_warning ("winetricks could not set up DXVK and VKD3D in %s", dir);
+            }
+        }
+      g_set_str (&app->bottle, bottles ? name : NULL);
+      g_set_str (&app->installed, dir);
+    }
+
+  /* what runs in it: the bottle's runner (in Bottles' sandbox), or Wine */
+  if (bottles)
+    {
+      g_autofree char *runner  = bottle_runner (dir);
+      g_autofree char *home    = bottles_data (wine);
+      g_autofree char *rdir    = runner != NULL ? g_build_filename (home, "runners", runner, "bin", NULL) : NULL;
+
+      if (rdir != NULL && g_file_test (rdir, G_FILE_TEST_IS_DIR))
+        {
+          wine_bin   = g_build_filename (rdir, "wine", NULL);
+          server_bin = g_build_filename (rdir, "wineserver", NULL);
+        }
+    }
+  else
+    {
+      wine_bin   = g_strdup ("wine");
+      server_bin = g_strdup ("wineserver");
+    }
+
+  installer = !archive && windows_installer (file, asset_name);
+  if (installer)
+    {
+      /* (into the container: Bottles' sandbox sees only its own folder) */
+      g_autofree char *inbox = g_build_filename (dir, "drive_c", "flamingo-store", NULL);
+      g_autofree char *put   = g_build_filename (inbox, asset_name, NULL);
+      g_autoptr (GFile) from = g_file_new_for_path (file);
+      g_autoptr (GFile) to   = g_file_new_for_path (put);
+      gboolean ran           = FALSE;
+
+      g_mkdir_with_parents (inbox, 0755);
+      if (!g_file_copy (from, to, G_FILE_COPY_OVERWRITE, cancellable, NULL, NULL, error))
+        return FALSE;
+      tell (pr, 0.0, _ ("Waiting for the Installer"));
+      if (wine_bin != NULL)
+        ran = wine_run (wine, dir, wine_bin, server_bin, put, g_str_has_suffix (lower, ".msi"), cancellable, error);
+      else
+        {
+          /* (a runner this does not know: Bottles runs it) */
+          g_autoptr (GPtrArray) argv = bottles_argv (wine);
+
+          g_ptr_array_add (argv, g_strdup ("run"));
+          g_ptr_array_add (argv, g_strdup ("-b"));
+          g_ptr_array_add (argv, g_strdup (name));
+          g_ptr_array_add (argv, g_strdup ("-e"));
+          g_ptr_array_add (argv, g_strdup (put));
+          g_ptr_array_add (argv, NULL);
+          ran = run ((const char *const *) argv->pdata, NULL, 60 * 60 * 6, NULL, cancellable, error);
+        }
+      g_unlink (put);
+      g_rmdir (inbox);
+      if (!ran)
+        return FALSE;
+
+      /* what it installed: what Bottles finds, or the Start Menu's shortcuts */
+      tell (pr, 0.0, _ ("Finding the Program"));
+      if (bottles)
+        {
+          g_autoptr (GPtrArray) names = bottle_programs (wine, name, cancellable);
+
+          program = pick_program (names, app->repo, app->title);
+        }
+      else
+        {
+          g_autoptr (GPtrArray) found = g_ptr_array_new_with_free_func (g_free);
+          g_autofree char *drive      = g_build_filename (dir, "drive_c", NULL);
+          g_autofree char *common     = g_build_filename (drive, "ProgramData", "Microsoft", "Windows", "Start Menu", NULL);
+          g_autofree char *users      = g_build_filename (drive, "users", NULL);
+          g_autoptr (GDir) ud         = g_dir_open (users, 0, NULL);
+          const char      *user       = NULL;
+
+          find_shortcuts (common, 0, found);
+          while (ud != NULL && (user = g_dir_read_name (ud)) != NULL)
+            {
+              g_autofree char *start = g_build_filename (users, user, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", NULL);
+              g_autofree char *desk  = g_build_filename (users, user, "Desktop", NULL);
+
+              find_shortcuts (start, 0, found);
+              find_shortcuts (desk, 0, found);
+            }
+          program = pick_program (found, app->repo, app->title);
+        }
+      /* (no shortcut: its .exe in Program Files) */
+      if (program == NULL)
+        {
+          g_autofree char *drive = g_build_filename (dir, "drive_c", NULL);
+          int              rank  = 0;
+          goffset          size  = 0;
+          g_autofree char *exe   = NULL;
+
+          for (guint i = 0; i < 2 && exe == NULL; i++)
+            {
+              g_autofree char *pf = g_build_filename (drive, i == 0 ? "Program Files" : "Program Files (x86)", NULL);
+
+              rank = 1;
+              size = 0;
+              find_exe (pf, app->repo, app->title, 0, &exe, &rank, &size);
+            }
+          if (exe != NULL && bottles)
+            {
+              g_autoptr (GPtrArray) argv = bottles_argv (wine);
+              g_autofree char *title     = g_strdup (app->title != NULL ? app->title : app->repo);
+
+              g_ptr_array_add (argv, g_strdup ("add"));
+              g_ptr_array_add (argv, g_strdup ("-b"));
+              g_ptr_array_add (argv, g_strdup (name));
+              g_ptr_array_add (argv, g_strdup ("-n"));
+              g_ptr_array_add (argv, g_strdup (title));
+              g_ptr_array_add (argv, g_strdup ("-p"));
+              g_ptr_array_add (argv, g_strdup (exe));
+              g_ptr_array_add (argv, NULL);
+              if (run ((const char *const *) argv->pdata, NULL, 120, NULL, cancellable, NULL))
+                program = g_steal_pointer (&title);
+            }
+          else if (exe != NULL)
+            program = g_steal_pointer (&exe);
+        }
+      /* (an update's installer may add nothing new: the program stays) */
+      if (program == NULL && was != NULL && was->program != NULL)
+        program = g_strdup (was->program);
+      if (program == NULL)
+        {
+          g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND,
+                       _ ("The installer put no program in the Wine container (was it cancelled?)"));
+          return FALSE;
+        }
+    }
+  else
+    {
+      /* a program as it is (an .exe, or a .zip's folder): in Program Files */
+      g_autofree char *title  = g_strdup (app->title != NULL ? app->title : app->repo);
+      g_autofree char *folder = g_build_filename (dir, "drive_c", "Program Files", title, NULL);
+      g_autofree char *exe    = NULL;
+
+      tell (pr, 0.0, _ ("Installing"));
+      rm_rf (folder);
+      if (g_mkdir_with_parents (folder, 0755) != 0)
+        {
+          int err = errno;
+
+          g_set_error (error, G_IO_ERROR, g_io_error_from_errno (err), "%s: %s", folder, g_strerror (err));
+          return FALSE;
+        }
+      if (archive)
+        {
+          const char *bsd[] = { "bsdtar", "-xf", file, "-C", folder, NULL };
+          const char *sz[]  = { "7z", "x", "-y", NULL, file, NULL };
+          const char *uz[]  = { "unzip", "-q", "-o", file, "-d", folder, NULL };
+          g_autofree char *o = g_strdup_printf ("-o%s", folder);
+          int         rank  = -1;
+          goffset     size  = 0;
+          gboolean    ok    = FALSE;
+
+          sz[3] = o;
+          if (g_find_program_in_path ("bsdtar") != NULL)
+            ok = run (bsd, NULL, 600, NULL, cancellable, error);
+          else if (g_find_program_in_path ("7z") != NULL)
+            ok = run (sz, NULL, 600, NULL, cancellable, error);
+          else
+            ok = run (uz, NULL, 600, NULL, cancellable, error);
+          if (!ok)
+            return FALSE;
+          find_exe (folder, app->repo, app->title, 0, &exe, &rank, &size);
+          if (exe == NULL)
+            {
+              g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, _ ("There is no Windows program in %s"), asset_name);
+              return FALSE;
+            }
+        }
+      else
+        {
+          /* (one name through its updates, whatever the release's file is called) */
+          g_autofree char *exe_name = g_strdup_printf ("%s.exe", app->repo);
+          g_autoptr (GFile) from    = g_file_new_for_path (file);
+          g_autoptr (GFile) to      = NULL;
+
+          exe = g_build_filename (folder, exe_name, NULL);
+          to  = g_file_new_for_path (exe);
+          if (!g_file_copy (from, to, G_FILE_COPY_OVERWRITE, cancellable, NULL, NULL, error))
+            return FALSE;
+        }
+      if (bottles)
+        {
+          g_autoptr (GPtrArray) argv = bottles_argv (wine);
+
+          g_ptr_array_add (argv, g_strdup ("add"));
+          g_ptr_array_add (argv, g_strdup ("-b"));
+          g_ptr_array_add (argv, g_strdup (name));
+          g_ptr_array_add (argv, g_strdup ("-n"));
+          g_ptr_array_add (argv, g_strdup (title));
+          g_ptr_array_add (argv, g_strdup ("-p"));
+          g_ptr_array_add (argv, g_strdup (exe));
+          g_ptr_array_add (argv, NULL);
+          /* (an update's program is in Bottles already, at the same place) */
+          if (was == NULL || g_strcmp0 (was->program, title) != 0)
+            if (!run ((const char *const *) argv->pdata, NULL, 120, NULL, cancellable, error))
+              return FALSE;
+          program = g_steal_pointer (&title);
+        }
+      else
+        program = g_steal_pointer (&exe);
+    }
+  g_set_str (&app->program, program);
+  g_set_str (&app->installed, dir);
+  g_set_str (&app->bottle, bottles ? name : NULL);
+
+  /* the menu entry: opens it in its container */
+  exec = windows_exec (app);
+  mark = g_strdup_printf ("X-Flamingo-GitHub=%s/%s\nX-Flamingo-Wine=%s", app->owner, app->repo, dir);
+  {
+    g_autofree char *who  = g_ascii_strdown (app->owner, -1);
+    g_autofree char *what = g_ascii_strdown (app->repo, -1);
+
+    menu = g_strdup_printf ("flamingo-github-%s-%s.desktop", who, what);
+  }
+  if (!write_menu_exec (menu, app->title, exec, app->icon != NULL ? app->icon : (bottles ? BOTTLES_ID : "wine"),
+                        game ? "Game;" : "Utility;", mark, error))
+    return FALSE;
+  g_free (app->menu);
+  app->menu = g_build_filename (g_get_user_data_dir (), "applications", menu, NULL);
+  return TRUE;
+}
+
+/* Whether @path is one of the containers this made (a bottle's folder in
+ * Bottles', or a prefix of its own), so it may be removed */
+static gboolean
+own_container (const BzGithubApp *app)
+{
+  g_autofree char *home  = NULL;
+  g_autofree char *where = NULL;
+  g_autofree char *base  = NULL;
+
+  if (app->installed == NULL || strstr (app->installed, "/../") != NULL)
+    return FALSE;
+  if (g_strcmp0 (app->wine, "wine") == 0)
+    where = prefixes_dir ();
+  else
+    {
+      home  = bottles_data (app->wine);
+      where = g_build_filename (home, "bottles", NULL);
+    }
+  base = g_path_get_dirname (app->installed);
+  return g_strcmp0 (base, where) == 0;
+}
+
 /* Whether the owner is the project (its organization's picture is then its
  * logo): their names alike, letters and digits alone and case aside, one the
  * start of the other (zed-industries/zed), or most of them the same; a
@@ -1606,6 +2420,7 @@ bz_github_install (SoupSession           *session,
                    const BzGithubAsset   *asset,
                    const BzGithubApp     *was,
                    gboolean               prerelease,
+                   gboolean               game,
                    const char            *native,
                    BzGithubProgress       progress,
                    gpointer               user_data,
@@ -1655,6 +2470,14 @@ bz_github_install (SoupSession           *session,
     case BZ_GITHUB_KIND_ARCHIVE:
       ok = install_archive (file, asset->name, app, was, error);
       break;
+    case BZ_GITHUB_KIND_WINDOWS:
+      {
+        /* (its own steps said from here on, the bar where the download left it) */
+        Progress ip = { progress, user_data, 0.85, 0.1, -1 };
+
+        ok = install_windows (file, asset->name, app, was, game, &ip, cancellable, error);
+      }
+      break;
     case BZ_GITHUB_KIND_NONE:
     default:
       g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, _ ("This file can’t be installed"));
@@ -1671,6 +2494,29 @@ bz_github_install (SoupSession           *session,
   if (progress != NULL)
     progress (1.0, NULL, user_data);
   return g_steal_pointer (&app);
+}
+
+/* Opens what the tracked app installed: its menu entry (an AppImage, an
+ * archive's program, a Windows program), else its Flatpak */
+gboolean
+bz_github_launch (const BzGithubApp *app,
+                  GError           **error)
+{
+  if (app->menu != NULL && g_file_test (app->menu, G_FILE_TEST_IS_REGULAR))
+    {
+      g_autoptr (GDesktopAppInfo) info = g_desktop_app_info_new_from_filename (app->menu);
+
+      if (info != NULL)
+        return g_app_info_launch (G_APP_INFO (info), NULL, NULL, error);
+    }
+  if (app->kind == BZ_GITHUB_KIND_FLATPAK && app->installed != NULL)
+    {
+      const char *argv[] = { "flatpak", "run", app->installed, NULL };
+
+      return g_spawn_async (g_get_home_dir (), (char **) argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, error);
+    }
+  g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, _ ("%s has no app to open"), app->title != NULL ? app->title : app->repo);
+  return FALSE;
 }
 
 /* Removes what the tracked app installed, and stops following it */
@@ -1738,6 +2584,24 @@ bz_github_remove (const BzGithubApp *app,
             }
           if (!run (argv, NULL, 120, NULL, cancellable, error))
             return FALSE;
+        }
+      remove_menu (app->menu);
+      break;
+    case BZ_GITHUB_KIND_WINDOWS:
+      /* (its container goes with it: only one this made) */
+      if (app->installed != NULL && g_file_test (app->installed, G_FILE_TEST_IS_DIR))
+        {
+          if (!own_container (app))
+            {
+              g_set_error (error, G_IO_ERROR, G_IO_ERROR_PERMISSION_DENIED,
+                           _ ("%s is not a Wine container Flamingo Store made"), app->installed);
+              return FALSE;
+            }
+          if (!rm_rf (app->installed))
+            {
+              g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, _ ("%s could not be removed"), app->installed);
+              return FALSE;
+            }
         }
       remove_menu (app->menu);
       break;

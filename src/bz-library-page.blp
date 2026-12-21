@@ -22,17 +22,6 @@ template $BzLibraryPage: Adw.Bin {
           search-activated => $search_text_activate(template);
           search-changed => $search_text_changed(template);
         }
-
-        Button {
-          icon-name: "list-add-symbolic";
-          tooltip-text: _("Install from Repository…");
-          valign: center;
-          clicked => $github_install_cb(template);
-
-          styles [
-            "flat",
-          ]
-        }
       };
     }
 

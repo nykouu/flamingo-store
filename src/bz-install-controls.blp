@@ -90,17 +90,35 @@ template $BzInstallControls: Box {
 
         margin-top: 3;
         margin-bottom: 3;
-        Button open_button {
-          styles [
-            "pill",
-          ]
-          visible: bind $invert_boolean($is_blocked(template.state as <$BzStateInfo>.parental-blocked-ids, template.entry-group as <$BzEntryGroup>) as <bool>) as <bool>;
-          has-tooltip: true;
+        /* (Flamingo Store: what it is installed as, under Open) */
+        Box {
+          orientation: vertical;
+          spacing: 4;
           hexpand: bind $invert_boolean(template.wide) as <bool>;
-          label: _("_Open");
-          use-underline: true;
-          sensitive: bind $invert_boolean($is_zero(template.entry-group as <$BzEntryGroup>.removable-and-available) as <bool>) as <bool>;
-          clicked => $run_cb(template);
+
+          Button open_button {
+            styles [
+              "pill",
+            ]
+            visible: bind $invert_boolean($is_blocked(template.state as <$BzStateInfo>.parental-blocked-ids, template.entry-group as <$BzEntryGroup>) as <bool>) as <bool>;
+            has-tooltip: true;
+            hexpand: bind $invert_boolean(template.wide) as <bool>;
+            label: _("_Open");
+            use-underline: true;
+            sensitive: bind $invert_boolean($is_zero(template.entry-group as <$BzEntryGroup>.removable-and-available) as <bool>) as <bool>;
+            clicked => $run_cb(template);
+          }
+
+          Label installed_label {
+            styles [
+              "caption",
+              "dim-label",
+            ]
+            visible: false;
+            wrap: true;
+            justify: center;
+            max-width-chars: 24;
+          }
         }
 
         Button {
@@ -108,6 +126,7 @@ template $BzInstallControls: Box {
             "destructive-action",
             "circular",
           ]
+          valign: start;
 
           width-request: bind $choose_int(template.wide, 45, -1) as <int>;
           hexpand: bind $invert_boolean(template.wide) as <bool>;

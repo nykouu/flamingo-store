@@ -37,6 +37,9 @@ typedef enum
   BZ_GITHUB_KIND_FLATPAK,
   BZ_GITHUB_KIND_NATIVE,
   BZ_GITHUB_KIND_ARCHIVE,
+  /* a Windows program (.exe, .msi, or a .zip for Windows), run with Wine
+   * in a container of its own: a bottle of Bottles when it is installed */
+  BZ_GITHUB_KIND_WINDOWS,
 } BzGithubKind;
 
 const char  *bz_github_kind_to_string (BzGithubKind kind);
@@ -114,8 +117,17 @@ typedef struct
   char        *description;
   char        *html_url;
   char        *icon;      /* a file, or NULL */
-  char        *installed; /* the AppImage's path, the package's name, the Flatpak's ID, the folder */
+  char        *installed; /* the AppImage's path, the package's name, the Flatpak's ID, the folder;
+                           * a Windows program's container (the bottle's or Wine prefix's folder) */
   char        *menu;      /* the menu entry made, or NULL */
+  /* a Windows program's: what runs it ("bottles", "bottles-flatpak" or
+   * "wine"), its bottle's name, what it opens (the program's name in
+   * Bottles, or the shortcut or .exe in the prefix), and whether it was set
+   * up as a game */
+  char        *wine;
+  char        *bottle;
+  char        *program;
+  gboolean     game;
 } BzGithubApp;
 
 void bz_github_app_free (BzGithubApp *app);
@@ -141,16 +153,27 @@ typedef void (*BzGithubProgress) (double      fraction,
                                   const char *status,
                                   gpointer    user_data);
 
+/* What would run a Windows program here: "bottles-flatpak", "bottles",
+ * "wine", or NULL for nothing */
+const char *bz_github_wine_runtime (void);
+
+/* @game: a Windows program set up as a game (a new one's; an update keeps
+ * what it was) */
 BzGithubApp *bz_github_install (SoupSession           *session,
                                 const BzGithubRelease *release,
                                 const BzGithubAsset   *asset,
                                 const BzGithubApp     *was,
                                 gboolean               prerelease,
+                                gboolean               game,
                                 const char            *native,
                                 BzGithubProgress       progress,
                                 gpointer               user_data,
                                 GCancellable          *cancellable,
                                 GError               **error);
+
+/* Opens what the tracked app installed (its menu entry, its Flatpak) */
+gboolean bz_github_launch (const BzGithubApp *app,
+                           GError           **error);
 
 gboolean bz_github_remove (const BzGithubApp *app,
                            const char        *native,

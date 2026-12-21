@@ -3599,6 +3599,7 @@ run_github (TransactionData *data,
             {
               const BzGithubAsset *asset      = NULL;
               gboolean             prerelease = was != NULL ? was->prerelease : FALSE;
+              gboolean             game       = was != NULL ? was->game : FALSE;
 
               send_op (data, op, 0.0, NULL);
               send_op (data, op, 0.0, w == 0 ? _ ("Installing") : _ ("Updating"));
@@ -3608,6 +3609,7 @@ run_github (TransactionData *data,
                   const char            *name  = g_object_get_data (G_OBJECT (entry), "flamingo-github-asset");
 
                   prerelease = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (entry), "flamingo-github-prerelease"));
+                  game       = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (entry), "flamingo-github-game"));
                   if (given != NULL)
                     {
                       release = github_release_copy (given);
@@ -3641,7 +3643,7 @@ run_github (TransactionData *data,
                                     : _ ("The newest release has no file of this kind"));
               if (asset != NULL)
                 {
-                  now = bz_github_install (session, release, asset, w == 1 ? was : NULL, prerelease, native,
+                  now = bz_github_install (session, release, asset, w == 1 ? was : NULL, prerelease, game, native,
                                            github_progress, &pr, data->cancellable, &local_error);
                   ok  = now != NULL;
                 }
@@ -4251,7 +4253,8 @@ bz_pacman_instance_native_format (void)
 BzEntry *
 bz_pacman_instance_github_entry_new (const BzGithubRelease *release,
                                      const BzGithubAsset   *asset,
-                                     gboolean               prerelease)
+                                     gboolean               prerelease,
+                                     gboolean               game)
 {
   g_autoptr (BzGithubApp) app = g_new0 (BzGithubApp, 1);
   BzEntry                *entry = NULL;
@@ -4270,6 +4273,7 @@ bz_pacman_instance_github_entry_new (const BzGithubRelease *release,
                           (GDestroyNotify) bz_github_release_free);
   g_object_set_data_full (G_OBJECT (entry), "flamingo-github-asset", g_strdup (asset->name), g_free);
   g_object_set_data (G_OBJECT (entry), "flamingo-github-prerelease", GINT_TO_POINTER (prerelease));
+  g_object_set_data (G_OBJECT (entry), "flamingo-github-game", GINT_TO_POINTER (game));
   return entry;
 }
 

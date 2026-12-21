@@ -51,6 +51,8 @@ struct _BzGithubInstallDialog
 
   AdwNavigationPage   *pick_page;
   AdwToolbarView      *pick_view;
+  AdwNavigationPage   *wine_page; /* a Windows program's: a program or a game */
+  AdwPreferencesGroup *wine_where;
   AdwPreferencesPage  *pick;
   GtkButton           *install;
   GtkCheckButton      *first_check;
@@ -67,6 +69,7 @@ static const BzGithubKind kind_order[] = {
   BZ_GITHUB_KIND_FLATPAK,
   BZ_GITHUB_KIND_NATIVE,
   BZ_GITHUB_KIND_ARCHIVE,
+  BZ_GITHUB_KIND_WINDOWS,
 };
 
 static const char *
@@ -82,6 +85,16 @@ kind_description (BzGithubKind kind)
       return _ ("Installed with your system’s other packages: asks for your password");
     case BZ_GITHUB_KIND_ARCHIVE:
       return _ ("Unpacked into a folder in your Applications folder, with a menu entry");
+    case BZ_GITHUB_KIND_WINDOWS:
+      {
+        const char *wine = bz_github_wine_runtime ();
+
+        if (wine == NULL)
+          return _ ("Needs Bottles or Wine: install one of them first");
+        if (g_strcmp0 (wine, "wine") == 0)
+          return _ ("Runs with Wine in a container of its own, with a menu entry");
+        return _ ("Runs in a bottle of its own in Bottles, with a menu entry");
+      }
     case BZ_GITHUB_KIND_NONE:
     default:
       return NULL;
@@ -98,6 +111,7 @@ bz_github_install_dialog_dispose (GObject *object)
   g_clear_object (&self->state);
   g_clear_pointer (&self->release, bz_github_release_free);
   g_clear_object (&self->pick_page);
+  g_clear_object (&self->wine_page);
   G_OBJECT_CLASS (bz_github_install_dialog_parent_class)->dispose (object);
 }
 
@@ -249,8 +263,14 @@ fill_pick (BzGithubInstallDialog *self)
             }
           row   = ADW_ACTION_ROW (adw_action_row_new ());
           check = gtk_check_button_new ();
+          /* (nothing here runs Windows programs: not to be picked) */
+          if (asset->kind == BZ_GITHUB_KIND_WINDOWS && bz_github_wine_runtime () == NULL)
+            gtk_widget_set_sensitive (GTK_WIDGET (row), FALSE);
           gtk_widget_set_valign (check, GTK_ALIGN_CENTER);
-          if (self->first_check == NULL)
+          /* (one that can't be picked stays out of the group) */
+          if (!gtk_widget_get_sensitive (GTK_WIDGET (row)))
+            ;
+          else if (self->first_check == NULL)
             self->first_check = GTK_CHECK_BUTTON (check);
           else
             gtk_check_button_set_group (GTK_CHECK_BUTTON (check), self->first_check);
@@ -352,8 +372,8 @@ address_activated (AdwEntryRow           *row,
 /* installing */
 
 static void
-install_clicked (GtkButton             *button,
-                 BzGithubInstallDialog *self)
+start_install (BzGithubInstallDialog *self,
+               gboolean               game)
 {
   g_autoptr (BzEntry) entry             = NULL;
   g_autoptr (BzTransaction) transaction = NULL;
@@ -361,7 +381,7 @@ install_clicked (GtkButton             *button,
 
   if (self->release == NULL || self->chosen == NULL || self->state == NULL)
     return;
-  entry = bz_pacman_instance_github_entry_new (self->release, self->chosen, self->pre_asked);
+  entry = bz_pacman_instance_github_entry_new (self->release, self->chosen, self->pre_asked, game);
   if (entry == NULL)
     return;
   transaction = bz_transaction_new_full (&entry, 1, NULL, 0, NULL, 0);
@@ -369,6 +389,84 @@ install_clicked (GtkButton             *button,
   if (manager != NULL)
     dex_future_disown (bz_transaction_manager_add (manager, transaction));
   adw_dialog_close (ADW_DIALOG (self));
+}
+
+/* A Windows program: asked first whether it is a program or a game (its
+ * container is set up for either), on a page of its own */
+static void
+install_clicked (GtkButton             *button,
+                 BzGithubInstallDialog *self)
+{
+  if (self->chosen != NULL && self->chosen->kind == BZ_GITHUB_KIND_WINDOWS)
+    {
+      const char *wine = bz_github_wine_runtime ();
+
+      adw_preferences_group_set_description (
+          self->wine_where,
+          g_strcmp0 (wine, "wine") == 0
+              ? _ ("It gets a Wine container of its own, in Flamingo Store’s folder, and a menu entry. "
+                   "If it has an installer, go through it as on Windows: Flamingo Store waits for it to finish")
+              : _ ("It gets a bottle of its own in Bottles, and a menu entry. "
+                   "If it has an installer, go through it as on Windows: Flamingo Store waits for it to finish"));
+      adw_navigation_view_push (self->nav, self->wine_page);
+      return;
+    }
+  start_install (self, FALSE);
+}
+
+static void
+program_chosen (AdwActionRow          *row,
+                BzGithubInstallDialog *self)
+{
+  start_install (self, FALSE);
+}
+
+static void
+game_chosen (AdwActionRow          *row,
+             BzGithubInstallDialog *self)
+{
+  start_install (self, TRUE);
+}
+
+/* The page that asks: two rows, each installs */
+static AdwNavigationPage *
+make_wine_page (BzGithubInstallDialog *self)
+{
+  GtkWidget           *view   = adw_toolbar_view_new ();
+  AdwPreferencesPage  *page   = ADW_PREFERENCES_PAGE (adw_preferences_page_new ());
+  AdwPreferencesGroup *group  = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+  const struct
+  {
+    const char *title;
+    const char *subtitle;
+    const char *icon;
+    GCallback   chosen;
+  } rows[] = {
+    { N_ ("Program"), N_ ("An app or a tool"), "applications-utilities-symbolic", G_CALLBACK (program_chosen) },
+    { N_ ("Game"), N_ ("Set up for games: DirectX through Vulkan (DXVK and VKD3D), and GameMode where it is"),
+      "input-gaming-symbolic", G_CALLBACK (game_chosen) },
+  };
+
+  adw_preferences_group_set_title (group, _ ("Is It a Program or a Game?"));
+  for (guint i = 0; i < G_N_ELEMENTS (rows); i++)
+    {
+      AdwActionRow *row = ADW_ACTION_ROW (adw_action_row_new ());
+
+      adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), _ (rows[i].title));
+      adw_action_row_set_subtitle (row, _ (rows[i].subtitle));
+      adw_action_row_add_prefix (row, gtk_image_new_from_icon_name (rows[i].icon));
+      adw_action_row_add_suffix (row, gtk_image_new_from_icon_name ("go-next-symbolic"));
+      gtk_list_box_row_set_activatable (GTK_LIST_BOX_ROW (row), TRUE);
+      g_signal_connect (row, "activated", rows[i].chosen, self);
+      adw_preferences_group_add (group, GTK_WIDGET (row));
+    }
+  adw_preferences_page_add (page, group);
+  self->wine_where = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+  adw_preferences_page_add (page, self->wine_where);
+
+  adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (view), adw_header_bar_new ());
+  adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (view), GTK_WIDGET (page));
+  return g_object_ref_sink (adw_navigation_page_new (view, _ ("Windows Program")));
 }
 
 /* ------------------------------------------------------------------ */
@@ -444,6 +542,7 @@ bz_github_install_dialog_init (BzGithubInstallDialog *self)
   }
   self->pick_page = adw_navigation_page_new (pick_view, "");
   g_object_ref_sink (self->pick_page);
+  self->wine_page = make_wine_page (self);
 
   self->nav = ADW_NAVIGATION_VIEW (adw_navigation_view_new ());
   adw_navigation_view_add (self->nav, ask_page);

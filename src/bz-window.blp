@@ -150,6 +150,15 @@ template $BzWindow: Adw.ApplicationWindow {
                   orientation: vertical;
 
                   Adw.HeaderBar top_header_bar {
+                    /* (Flamingo Store: from anywhere, at the window's top left) */
+                    [start]
+                    Button {
+                      icon-name: "list-add-symbolic";
+                      tooltip-text: _("Install from Repository…");
+                      visible: bind $invert_boolean(template.state as <$BzStateInfo>.busy) as <bool>;
+                      clicked => $github_install_cb(template);
+                    }
+
                     [start]
                     Box {
                       styles [

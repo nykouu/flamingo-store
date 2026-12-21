@@ -32,6 +32,7 @@
 #include <glib/gi18n.h>
 #include <string.h>
 
+#include "bz-github-apps.h"
 #include "bz-pacman-entry.h"
 #include "bz-serializable.h"
 
@@ -577,6 +578,7 @@ bz_pacman_entry_launch (BzPacmanEntry *self,
                         GError       **error)
 {
   const char *argv[]                 = { "pacman", "-Qlq", NULL, NULL };
+  g_autofree char *package           = NULL;
   g_autofree char *output            = NULL;
   g_auto (GStrv) files               = NULL;
   g_autoptr (GSubprocess) subprocess = NULL;
@@ -593,7 +595,24 @@ bz_pacman_entry_launch (BzPacmanEntry *self,
       return g_spawn_async (g_get_home_dir (), (char **) run, NULL, G_SPAWN_DEFAULT, NULL, NULL, NULL, error);
     }
 
-  argv[2]    = self->name;
+  /* (installed from a GitHub repository: what it installed opens; a
+   * system package of it, its package's app, as below) */
+  if (bz_pacman_entry_is_github (self))
+    {
+      g_autoptr (BzGithubApp) app = bz_github_apps_find (self->name);
+
+      if (app == NULL)
+        {
+          g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, _ ("%s is not installed"), self->name);
+          return FALSE;
+        }
+      if (app->kind != BZ_GITHUB_KIND_NATIVE || app->installed == NULL)
+        return bz_github_launch (app, error);
+      package = g_strdup (app->installed);
+      argv[2] = package;
+    }
+  else
+    argv[2] = self->name;
   subprocess = g_subprocess_newv (argv, G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, error);
   if (subprocess == NULL ||
       !g_subprocess_communicate_utf8 (subprocess, NULL, NULL, &output, NULL, error))

@@ -41,11 +41,13 @@ const char *
 bz_pacman_instance_native_format (void);
 
 /* An app to install from a GitHub release: @release's file @asset (an entry
- * the transaction installs, the release and file kept with it) */
+ * the transaction installs, the release and file kept with it); @game: a
+ * Windows program set up as a game */
 BzEntry *
 bz_pacman_instance_github_entry_new (const BzGithubRelease *release,
                                      const BzGithubAsset   *asset,
-                                     gboolean               prerelease);
+                                     gboolean               prerelease,
+                                     gboolean               game);
 
 BzPacmanInstance *
 bz_pacman_instance_new (void);
