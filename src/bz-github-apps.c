@@ -2052,6 +2052,8 @@ windows_exec (const BzGithubApp *app)
   return g_string_free (g_steal_pointer (&exec), FALSE);
 }
 
+static void flamingo_adapt_wine (void);
+
 static gboolean
 rm_rf (const char *path)
 {
@@ -2399,7 +2401,21 @@ install_windows (const char        *file,
     return FALSE;
   g_free (app->menu);
   app->menu = g_build_filename (g_get_user_data_dir (), "applications", menu, NULL);
+  flamingo_adapt_wine ();
   return TRUE;
+}
+
+/* Flamingo's Adapt Applications style for a container just made (its
+ * Windows colours, from the desktop's style): its tool's mend, which styles
+ * a prefix it has not yet, when Flamingo is installed and the style is on */
+static void
+flamingo_adapt_wine (void)
+{
+  g_autofree char *tool = g_build_filename (g_get_user_config_dir (), "pleamar", "wm", "tools", "adapt-apps.py", NULL);
+  const char      *argv[] = { "python3", tool, "mend", NULL };
+
+  if (g_file_test (tool, G_FILE_TEST_IS_REGULAR) && g_find_program_in_path ("python3") != NULL)
+    run (argv, NULL, 120, NULL, NULL, NULL);
 }
 
 /* Whether @path is one of the containers this made (a bottle's folder in
