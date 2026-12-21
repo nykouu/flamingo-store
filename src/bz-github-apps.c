@@ -165,6 +165,12 @@ bz_github_app_copy (const BzGithubApp *app)
   return copy;
 }
 
+gboolean
+bz_github_app_is_local (const BzGithubApp *app)
+{
+  return g_strcmp0 (app->owner, BZ_GITHUB_LOCAL_OWNER) == 0;
+}
+
 /* "owner/repo", lower-case (GitHub's names are not case-sensitive) */
 char *
 bz_github_app_key (const BzGithubApp *app)
@@ -369,6 +375,73 @@ bz_github_classify (const char *name,
       kind = BZ_GITHUB_KIND_ARCHIVE;
     }
   return kind;
+}
+
+/* "Kaint" for Kaint-1.3.1-x86_64.AppImage: a file's name before its
+ * version (or its extensions) */
+static char *
+local_name (const char *basename)
+{
+  g_autoptr (GString) out = g_string_new (NULL);
+
+  for (const char *c = basename; *c != '\0'; c++)
+    {
+      /* (a version starts with a digit after a separator; extensions with a dot) */
+      if ((*c == '-' || *c == '_' || *c == ' ' || *c == '.') && (g_ascii_isdigit (c[1]) || (c[1] == 'v' && g_ascii_isdigit (c[2]))))
+        break;
+      if (*c == '.' && out->len > 0)
+        break;
+      g_string_append_c (out, g_ascii_isalnum (*c) || *c == '-' || *c == '_' ? *c : '-');
+    }
+  while (out->len > 0 && (out->str[out->len - 1] == '-' || out->str[out->len - 1] == '_'))
+    g_string_truncate (out, out->len - 1);
+  if (out->len == 0)
+    g_string_append (out, "app");
+  return g_string_free (g_steal_pointer (&out), FALSE);
+}
+
+BzGithubRelease *
+bz_github_local_release (const char *path,
+                         const char *native,
+                         GError    **error)
+{
+  g_autofree char *base         = g_path_get_basename (path);
+  g_autoptr (BzGithubRelease) r = NULL;
+  BzGithubAsset   *asset        = NULL;
+  GStatBuf         st;
+
+  if (g_stat (path, &st) != 0 || !S_ISREG (st.st_mode))
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, _ ("%s is not a file"), base);
+      return NULL;
+    }
+  asset       = g_new0 (BzGithubAsset, 1);
+  asset->name = g_strdup (base);
+  asset->url  = g_strdup (path);
+  asset->size = st.st_size;
+  asset->kind = bz_github_classify (base, native, NULL);
+  /* (a Flatpak bundle is the Store's own to install: not here) */
+  if (asset->kind == BZ_GITHUB_KIND_NONE || asset->kind == BZ_GITHUB_KIND_FLATPAK)
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                   _ ("%s is no kind of file Flamingo Store installs here"), base);
+      bz_github_asset_free (asset);
+      return NULL;
+    }
+  r         = g_new0 (BzGithubRelease, 1);
+  r->owner  = g_strdup (BZ_GITHUB_LOCAL_OWNER);
+  r->repo   = local_name (base);
+  /* (its version, from its name where it has one: 1.3.1 of Kaint-1.3.1.AppImage) */
+  {
+    g_autoptr (GRegex) v      = g_regex_new ("(?<![0-9.])[0-9]+(\\.[0-9]+)+", 0, 0, NULL);
+    g_autoptr (GMatchInfo) mi = NULL;
+
+    r->tag = v != NULL && g_regex_match (v, base, 0, &mi) ? g_match_info_fetch (mi, 0) : g_strdup ("");
+  }
+  r->name   = g_strdup (base);
+  r->assets = g_ptr_array_new_with_free_func ((GDestroyNotify) bz_github_asset_free);
+  g_ptr_array_add (r->assets, asset);
+  return g_steal_pointer (&r);
 }
 
 /* The file's name with its version a '*': what the next release's file of
@@ -850,7 +923,18 @@ tell (Progress   *pr,
   pr->progress (pr->base + pr->span * CLAMP (fraction, 0.0, 1.0), status, pr->user_data);
 }
 
-/* The file, into the cache, its checksum checked: its path there */
+static void
+copied_some (goffset  done,
+             goffset  total,
+             gpointer pr)
+{
+  if (total > 0)
+    tell (pr, (double) done / total, NULL);
+}
+
+/* The file, into the cache, its checksum checked: its path there (a local
+ * one copied there: what is installed from the cache is then removed, never
+ * the person's own file) */
 static char *
 download (SoupSession         *session,
           const BzGithubAsset *asset,
@@ -876,6 +960,16 @@ download (SoupSession         *session,
 
       g_set_error (error, G_IO_ERROR, g_io_error_from_errno (err), "%s: %s", dir, g_strerror (err));
       return NULL;
+    }
+  if (g_path_is_absolute (asset->url))
+    {
+      g_autoptr (GFile) from = g_file_new_for_path (asset->url);
+      g_autoptr (GFile) to   = g_file_new_for_path (path);
+
+      tell (pr, 0.0, _ ("Copying"));
+      if (!g_file_copy (from, to, G_FILE_COPY_OVERWRITE, cancellable, copied_some, pr, error))
+        return NULL;
+      return g_steal_pointer (&path);
     }
   message = soup_message_new (SOUP_METHOD_GET, asset->url);
   if (message == NULL)

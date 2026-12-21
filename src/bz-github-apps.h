@@ -30,6 +30,10 @@ G_BEGIN_DECLS
 
 #define BZ_PACMAN_GITHUB_REPO "github"
 
+/* An app installed from a file on this computer (Install Local): tracked
+ * as the others are, under this owner, and never updated */
+#define BZ_GITHUB_LOCAL_OWNER "local"
+
 typedef enum
 {
   BZ_GITHUB_KIND_NONE = 0,
@@ -95,6 +99,13 @@ BzGithubRelease *bz_github_fetch (SoupSession  *session,
                                   GCancellable *cancellable,
                                   GError      **error);
 
+/* A file on this computer as a release of one file (its kind as a
+ * release's would be), to install as a repository's; NULL and @error when
+ * it is no kind this can install */
+BzGithubRelease *bz_github_local_release (const char *path,
+                                          const char *native,
+                                          GError    **error);
+
 BzGithubRelease *bz_github_release_from_json (const char *repo_json,
                                               const char *releases_json,
                                               const char *owner,
@@ -134,6 +145,7 @@ void bz_github_app_free (BzGithubApp *app);
 G_DEFINE_AUTOPTR_CLEANUP_FUNC (BzGithubApp, bz_github_app_free)
 
 BzGithubApp *bz_github_app_copy (const BzGithubApp *app);
+gboolean     bz_github_app_is_local (const BzGithubApp *app);
 char        *bz_github_app_key (const BzGithubApp *app);
 
 GPtrArray *bz_github_apps_load (void);

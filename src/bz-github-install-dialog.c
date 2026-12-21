@@ -19,10 +19,12 @@
  */
 
 /*
- * The Library's Install from Repository: a GitHub repository's address,
- * its newest release's files that run here by kind, one picked and
- * installed (bz-github-apps.c), then followed for updates. A repository
- * already followed shows what is installed, and its prerelease switch.
+ * Install: from a repository (a GitHub repository's address, its newest
+ * release's files that run here by kind, one picked and installed by
+ * bz-github-apps.c, then followed for updates; a repository already
+ * followed shows what is installed, and its prerelease switch), or from a
+ * file of this computer (Install Local: chosen, or dropped on the window;
+ * installed as a release's file would be, never updated).
  */
 
 #include "config.h"
@@ -48,6 +50,7 @@ struct _BzGithubInstallDialog
   GtkButton         *look_up;
   GtkLabel          *problem;
   AdwSpinner        *spinner;
+  GtkLabel          *local_problem;
 
   AdwNavigationPage   *pick_page;
   AdwToolbarView      *pick_view;
@@ -222,8 +225,9 @@ fill_pick (BzGithubInstallDialog *self)
     adw_preferences_group_set_description (head, self->release->description);
   adw_preferences_page_add (self->pick, head);
 
-  /* (followed already: what is installed, and whether it follows prereleases) */
-  if (was != NULL)
+  /* (followed already: what is installed, and whether it follows
+   * prereleases; a local file's follows nothing) */
+  if (was != NULL && !bz_github_app_is_local (was))
     {
       AdwActionRow    *row      = ADW_ACTION_ROW (adw_action_row_new ());
       AdwSwitchRow    *pre      = ADW_SWITCH_ROW (adw_switch_row_new ());
@@ -289,13 +293,16 @@ fill_pick (BzGithubInstallDialog *self)
         }
     }
 
-  /* (installed already: nothing to pick, the switch is what it is for) */
-  gtk_button_set_label (self->install, was != NULL ? _ ("Installed") : _ ("Install"));
-  gtk_widget_set_sensitive (GTK_WIDGET (self->install), FALSE);
-  if (was != NULL)
+  /* (a repository followed already: nothing to pick, the switch is what it
+   * is for; a local file installed before: installed again in its place) */
+  {
+    gboolean followed = was != NULL && !bz_github_app_is_local (was);
+
+    gtk_button_set_label (self->install, followed ? _ ("Installed") : was != NULL ? _ ("Reinstall") : _ ("Install"));
     gtk_widget_set_sensitive (GTK_WIDGET (self->install), FALSE);
-  else if (self->first_check != NULL)
-    gtk_check_button_set_active (self->first_check, TRUE);
+    if (!followed && self->first_check != NULL)
+      gtk_check_button_set_active (self->first_check, TRUE);
+  }
   adw_toolbar_view_set_content (self->pick_view, GTK_WIDGET (self->pick));
 }
 
@@ -365,6 +372,98 @@ static void
 address_activated (AdwEntryRow           *row,
                    BzGithubInstallDialog *self)
 {
+  look_up (self);
+}
+
+/* ------------------------------------------------------------------ */
+/* a file of this computer */
+
+static void
+open_local (BzGithubInstallDialog *self,
+            GFile                 *file)
+{
+  g_autofree char *path          = g_file_get_path (file);
+  g_autoptr (GError) local_error = NULL;
+  BzGithubRelease *release       = NULL;
+
+  gtk_widget_set_visible (GTK_WIDGET (self->local_problem), FALSE);
+  if (path == NULL)
+    {
+      gtk_label_set_text (self->local_problem, _ ("That file is not on this computer"));
+      gtk_widget_set_visible (GTK_WIDGET (self->local_problem), TRUE);
+      return;
+    }
+  release = bz_github_local_release (path, bz_pacman_instance_native_format (), &local_error);
+  if (release == NULL)
+    {
+      gtk_label_set_text (self->local_problem, local_error->message);
+      gtk_widget_set_visible (GTK_WIDGET (self->local_problem), TRUE);
+      return;
+    }
+  g_clear_pointer (&self->release, bz_github_release_free);
+  self->release   = release;
+  self->pre_asked = FALSE;
+  fill_pick (self);
+  /* (one file: it is the one picked) */
+  if (self->first_check != NULL)
+    gtk_check_button_set_active (self->first_check, TRUE);
+  adw_navigation_view_pop_to_page (self->nav, adw_navigation_view_find_page (self->nav, "ask"));
+  adw_navigation_view_push (self->nav, self->pick_page);
+}
+
+static void
+file_chosen (GObject      *source,
+             GAsyncResult *result,
+             gpointer      user_data)
+{
+  BzGithubInstallDialog *self = user_data;
+  g_autoptr (GFile) file      = gtk_file_dialog_open_finish (GTK_FILE_DIALOG (source), result, NULL);
+
+  if (file != NULL)
+    open_local (self, file);
+  g_object_unref (self);
+}
+
+static void
+choose_file_clicked (GtkButton             *button,
+                     BzGithubInstallDialog *self)
+{
+  /* (what Install Local takes: what a release's file may be) */
+  static const char *patterns[] = { "*.AppImage", "*.appimage", "*.pkg.tar.zst", "*.pkg.tar.xz", "*.deb", "*.rpm",
+                                    "*.tar.gz", "*.tgz", "*.tar.xz", "*.txz", "*.tar.bz2", "*.tar.zst", "*.zip",
+                                    "*.7z", "*.exe", "*.msi", NULL };
+  g_autoptr (GtkFileDialog) dialog = gtk_file_dialog_new ();
+  g_autoptr (GtkFileFilter) apps   = gtk_file_filter_new ();
+  g_autoptr (GtkFileFilter) all    = gtk_file_filter_new ();
+  g_autoptr (GListStore) filters   = g_list_store_new (GTK_TYPE_FILE_FILTER);
+
+  gtk_file_filter_set_name (apps, _ ("Apps and Packages"));
+  for (guint i = 0; patterns[i] != NULL; i++)
+    gtk_file_filter_add_pattern (apps, patterns[i]);
+  gtk_file_filter_set_name (all, _ ("All Files"));
+  gtk_file_filter_add_pattern (all, "*");
+  g_list_store_append (filters, apps);
+  g_list_store_append (filters, all);
+  gtk_file_dialog_set_title (dialog, _ ("Choose a File to Install"));
+  gtk_file_dialog_set_filters (dialog, G_LIST_MODEL (filters));
+  gtk_file_dialog_set_default_filter (dialog, apps);
+  gtk_file_dialog_open (dialog, GTK_WINDOW (gtk_widget_get_root (GTK_WIDGET (self))), NULL, file_chosen, g_object_ref (self));
+}
+
+void
+bz_github_install_dialog_open_file (BzGithubInstallDialog *self,
+                                    GFile                 *file)
+{
+  g_return_if_fail (BZ_IS_GITHUB_INSTALL_DIALOG (self));
+  open_local (self, file);
+}
+
+void
+bz_github_install_dialog_look_up (BzGithubInstallDialog *self,
+                                  const char            *address)
+{
+  g_return_if_fail (BZ_IS_GITHUB_INSTALL_DIALOG (self));
+  gtk_editable_set_text (GTK_EDITABLE (self->address), address);
   look_up (self);
 }
 
@@ -483,10 +582,11 @@ bz_github_install_dialog_init (BzGithubInstallDialog *self)
   GtkWidget           *box      = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
 
   self->cancellable = g_cancellable_new ();
-  adw_dialog_set_title (ADW_DIALOG (self), _ ("Install from Repository"));
+  adw_dialog_set_title (ADW_DIALOG (self), _ ("Install"));
   adw_dialog_set_content_width (ADW_DIALOG (self), 520);
   adw_dialog_set_content_height (ADW_DIALOG (self), 600);
 
+  adw_preferences_group_set_title (group, _ ("Install from Repository"));
   adw_preferences_group_set_description (group,
                                          _ ("An app from a GitHub repository’s releases, kept up to date from them"));
   self->address = ADW_ENTRY_ROW (adw_entry_row_new ());
@@ -519,9 +619,37 @@ bz_github_install_dialog_init (BzGithubInstallDialog *self)
   adw_preferences_group_add (actions, box);
   adw_preferences_page_add (page, actions);
 
+  /* Install Local: a file of this computer (or one dropped on the window) */
+  {
+    AdwPreferencesGroup *local  = ADW_PREFERENCES_GROUP (adw_preferences_group_new ());
+    GtkWidget           *lbox   = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
+    GtkWidget           *choose = gtk_button_new ();
+    GtkWidget           *inner  = adw_button_content_new ();
+
+    adw_preferences_group_set_title (local, _ ("Install Local"));
+    adw_preferences_group_set_description (local,
+                                           _ ("An AppImage, a package, an archive or a Windows program on this computer. "
+                                              "You can also drop one on the window"));
+    adw_button_content_set_icon_name (ADW_BUTTON_CONTENT (inner), "document-send-symbolic");
+    adw_button_content_set_label (ADW_BUTTON_CONTENT (inner), _ ("Choose File…"));
+    gtk_button_set_child (GTK_BUTTON (choose), inner);
+    gtk_widget_add_css_class (choose, "pill");
+    gtk_widget_set_halign (choose, GTK_ALIGN_CENTER);
+    g_signal_connect (choose, "clicked", G_CALLBACK (choose_file_clicked), self);
+    self->local_problem = GTK_LABEL (gtk_label_new (NULL));
+    gtk_label_set_wrap (self->local_problem, TRUE);
+    gtk_label_set_justify (self->local_problem, GTK_JUSTIFY_CENTER);
+    gtk_widget_add_css_class (GTK_WIDGET (self->local_problem), "error");
+    gtk_widget_set_visible (GTK_WIDGET (self->local_problem), FALSE);
+    gtk_box_append (GTK_BOX (lbox), choose);
+    gtk_box_append (GTK_BOX (lbox), GTK_WIDGET (self->local_problem));
+    adw_preferences_group_add (local, lbox);
+    adw_preferences_page_add (page, local);
+  }
+
   adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (ask_view), adw_header_bar_new ());
   adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (ask_view), GTK_WIDGET (page));
-  ask_page = adw_navigation_page_new (ask_view, _ ("Install from Repository"));
+  ask_page = adw_navigation_page_new_with_tag (ask_view, _ ("Install"), "ask");
 
   /* (its content set when filled) */
   self->pick_view = ADW_TOOLBAR_VIEW (pick_view);

@@ -32,4 +32,14 @@ G_DECLARE_FINAL_TYPE (BzGithubInstallDialog, bz_github_install_dialog, BZ, GITHU
 AdwDialog *
 bz_github_install_dialog_new (BzStateInfo *state);
 
+/* The dialog with a file of this computer chosen (Install Local), as when
+ * one is dropped on the window */
+void bz_github_install_dialog_open_file (BzGithubInstallDialog *self,
+                                         GFile                 *file);
+
+/* The dialog with a repository's address written and looked up, as when one
+ * is dropped on the window */
+void bz_github_install_dialog_look_up (BzGithubInstallDialog *self,
+                                       const char            *address);
+
 G_END_DECLS

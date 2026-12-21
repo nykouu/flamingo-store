@@ -1822,8 +1822,9 @@ github_entry (const BzGithubApp *app)
   g_autofree char *title = NULL;
   BzEntry         *entry = NULL;
 
-  about = app->description != NULL ? g_strdup (app->description)
-                                   : g_strdup_printf (_ ("%s’s %s, from GitHub"), app->owner, app->repo);
+  about = app->description != NULL     ? g_strdup (app->description)
+          : bz_github_app_is_local (app) ? g_strdup (_ ("Installed from a file on this computer"))
+                                         : g_strdup_printf (_ ("%s’s %s, from GitHub"), app->owner, app->repo);
   entry = make_entry (BZ_PACMAN_GITHUB_REPO, key, key, app->tag, NULL, about, app->html_url);
   if (entry == NULL)
     return NULL;
@@ -2456,6 +2457,10 @@ add_github_updates (BzPacmanInstance *self,
       g_autoptr (GError) local_error    = NULL;
       gint64          *when             = NULL;
       gboolean         known            = FALSE;
+
+      /* (installed from a file here: there is nowhere to update it from) */
+      if (bz_github_app_is_local (app))
+        continue;
 
       g_mutex_lock (&self->appimage_mutex);
       when  = g_hash_table_lookup (self->github_checked, key);
@@ -3643,7 +3648,10 @@ run_github (TransactionData *data,
                                     : _ ("The newest release has no file of this kind"));
               if (asset != NULL)
                 {
-                  now = bz_github_install (session, release, asset, w == 1 ? was : NULL, prerelease, game, native,
+                  /* (a local file of one installed already: in its place, as an update) */
+                  gboolean again = w == 0 && was != NULL && bz_github_app_is_local (was) && was->kind == asset->kind;
+
+                  now = bz_github_install (session, release, asset, w == 1 || again ? was : NULL, prerelease, game, native,
                                            github_progress, &pr, data->cancellable, &local_error);
                   ok  = now != NULL;
                 }

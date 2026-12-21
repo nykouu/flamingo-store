@@ -21,6 +21,8 @@
 // This file is an utter mess
 #include "config.h"
 
+#include <string.h>
+
 #include <glib/gi18n.h>
 
 #include "bz-addons-dialog.h"
@@ -35,7 +37,9 @@
 #include "bz-full-view.h"
 #include "hooks.h"
 #include "io.h"
+#include "bz-github-apps.h"
 #include "bz-github-install-dialog.h"
+#include "bz-pacman-instance.h"
 #include "bz-library-page.h"
 #include "bz-progress-bar.h"
 #include "bz-screenshot-page.h"
@@ -481,11 +485,32 @@ drop_accept_cb (BzWindow      *self,
                 GdkDrop       *drop,
                 GtkDropTarget *target)
 {
+  AdwDialog *dialog = adw_application_window_get_visible_dialog (ADW_APPLICATION_WINDOW (self));
+
+  /* (onto the Install dialog too: it takes what is dropped) */
   return !bz_state_info_get_busy (self->state) &&
          self->screenshot_page == NULL &&
-         adw_application_window_get_visible_dialog (ADW_APPLICATION_WINDOW (self)) == NULL;
+         (dialog == NULL || BZ_IS_GITHUB_INSTALL_DIALOG (dialog));
 }
 
+/* The Install dialog: the one open, or a new one */
+static BzGithubInstallDialog *
+install_dialog (BzWindow *self)
+{
+  AdwDialog *dialog = adw_application_window_get_visible_dialog (ADW_APPLICATION_WINDOW (self));
+
+  if (dialog != NULL && BZ_IS_GITHUB_INSTALL_DIALOG (dialog))
+    return BZ_GITHUB_INSTALL_DIALOG (dialog);
+  dialog = bz_github_install_dialog_new (self->state);
+  adw_dialog_present (dialog, GTK_WIDGET (self));
+  return BZ_GITHUB_INSTALL_DIALOG (dialog);
+}
+
+/* What is dropped on the window (Flamingo Store): a Flatpak's reference,
+ * bundle or repository, or an app's metadata, opens as before; a file
+ * Install Local takes (an AppImage, a package, an archive, a Windows
+ * program) opens the Install dialog with it; a GitHub repository's address
+ * (a link dragged from a browser) is looked up there */
 static gboolean
 drop_cb (BzWindow      *self,
         const GValue  *value,
@@ -493,12 +518,51 @@ drop_cb (BzWindow      *self,
         double         y,
         GtkDropTarget *target)
 {
-  GFile            *file = NULL;
-  g_autofree char  *uri  = NULL;
+  g_autoptr (GFile) file = NULL;
+  g_autofree char *uri   = NULL;
+  g_autofree char *name  = NULL;
+  g_autofree char *lower = NULL;
 
-  file = G_FILE (g_value_get_object (value));
-  uri  = g_file_get_uri (file);
+  if (G_VALUE_HOLDS_STRING (value))
+    {
+      g_autofree char *text  = g_strstrip (g_strdup (g_value_get_string (value)));
+      g_autofree char *owner = NULL;
+      g_autofree char *repo  = NULL;
+      char            *nl    = strchr (text, '\n');
 
+      /* (a list of links: the first) */
+      if (nl != NULL)
+        *nl = '\0';
+      g_strstrip (text);
+      if (g_str_has_prefix (text, "file://"))
+        file = g_file_new_for_uri (text);
+      else if (bz_github_parse_repo (text, &owner, &repo))
+        {
+          g_autofree char *address = g_strdup_printf ("github.com/%s/%s", owner, repo);
+
+          bz_github_install_dialog_look_up (install_dialog (self), address);
+          return TRUE;
+        }
+      else
+        return FALSE;
+    }
+  else
+    file = g_object_ref (G_FILE (g_value_get_object (value)));
+
+  uri   = g_file_get_uri (file);
+  name  = g_file_get_basename (file);
+  lower = name != NULL ? g_ascii_strdown (name, -1) : g_strdup ("");
+  if (!g_str_has_suffix (lower, ".flatpakref") && !g_str_has_suffix (lower, ".flatpakrepo") &&
+      !g_str_has_suffix (lower, ".flatpak") && !g_str_has_suffix (lower, ".metainfo.xml") &&
+      !g_str_has_suffix (lower, ".appdata.xml") &&
+      bz_github_classify (name, bz_pacman_instance_native_format (), NULL) != BZ_GITHUB_KIND_NONE)
+    {
+      bz_github_install_dialog_open_file (install_dialog (self), file);
+      return TRUE;
+    }
+  /* (the rest: what the Store opened before, a Flatpak's or an app's own) */
+  if (adw_application_window_get_visible_dialog (ADW_APPLICATION_WINDOW (self)) != NULL)
+    return FALSE;
   gtk_widget_activate_action (GTK_WIDGET (self), "app.open-location", "s", uri);
 
   return TRUE;
@@ -1003,7 +1067,8 @@ bz_window_init (BzWindow *self)
                             G_CALLBACK (key_pressed),
                             self);
   gtk_widget_add_controller (GTK_WIDGET (self), self->key_controller);
-  gtk_drop_target_set_gtypes (self->drop_target, (GType[]) { G_TYPE_FILE }, 1);
+  /* (files, and links: a repository's address dragged from a browser) */
+  gtk_drop_target_set_gtypes (self->drop_target, (GType[]) { G_TYPE_FILE, G_TYPE_STRING }, 2);
 }
 
 static void
