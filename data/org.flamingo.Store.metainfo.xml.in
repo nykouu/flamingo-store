@@ -72,6 +72,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.9.8" date="2026-12-20">
+      <url type="details">https://github.com/nykouu/flamingo-store/releases/tag/v0.9.8</url>
+      <description translate="no">
+        <p>Install from Repository: apps from GitHub releases, kept up to date; AppImages’ updates</p>
+      </description>
+    </release>
     <release version="0.9.7" date="2026-12-17">
       <url type="details">https://github.com/nykouu/flamingo-store/releases/tag/v0.9.7</url>
       <description translate="no">
