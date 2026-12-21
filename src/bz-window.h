@@ -56,6 +56,12 @@ void
 bz_window_push_page (BzWindow          *self,
                      AdwNavigationPage *page);
 
+/* Install with @file chosen in it (Install Local): what Flamingo Files'
+ * Install hands over, or a file opened with the Store */
+void
+bz_window_open_install_file (BzWindow *self,
+                             GFile    *file);
+
 void
 bz_window_add_toast (BzWindow *self,
                      AdwToast *toast);

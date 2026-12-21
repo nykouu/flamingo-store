@@ -506,6 +506,14 @@ install_dialog (BzWindow *self)
   return BZ_GITHUB_INSTALL_DIALOG (dialog);
 }
 
+void
+bz_window_open_install_file (BzWindow *self,
+                             GFile    *file)
+{
+  g_return_if_fail (BZ_IS_WINDOW (self));
+  bz_github_install_dialog_open_file (install_dialog (self), file);
+}
+
 /* What is dropped on the window (Flamingo Store): a Flatpak's reference,
  * bundle or repository, or an app's metadata, opens as before; a file
  * Install Local takes (an AppImage, a package, an archive, a Windows

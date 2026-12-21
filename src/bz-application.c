@@ -69,6 +69,8 @@
 #include "bz-state-info.h"
 #include "bz-transaction-manager.h"
 #include "bz-window.h"
+#include "bz-github-apps.h"
+#include "bz-pacman-instance.h"
 #include "bz-yaml-parser.h"
 #include "dex-utils.h"
 #include "env.h"
@@ -3943,10 +3945,27 @@ open_location_take (BzApplication *self,
                     const char    *name_for_suffix_check,
                     GFile         *file)
 {
+  g_autofree char *base  = file != NULL ? g_file_get_basename (file) : NULL;
+  g_autofree char *lower = base != NULL ? g_ascii_strdown (base, -1) : NULL;
+
   if (name_for_suffix_check != NULL &&
       (g_str_has_suffix (name_for_suffix_check, ".metainfo.xml") ||
        g_str_has_suffix (name_for_suffix_check, ".appdata.xml")))
     open_metainfo_take (self, file);
+  /* (a file Install Local takes: an AppImage, a package, an archive, a
+   * Windows program, as Flamingo Files' Install hands over: Install opens
+   * with it) */
+  else if (lower != NULL && !g_str_has_suffix (lower, ".flatpakref") && !g_str_has_suffix (lower, ".flatpakrepo") &&
+           !g_str_has_suffix (lower, ".flatpak") &&
+           bz_github_classify (base, bz_pacman_instance_native_format (), NULL) != BZ_GITHUB_KIND_NONE)
+    {
+      GtkWindow *window = get_or_create_window (self);
+
+      gtk_window_present (window);
+      if (BZ_IS_WINDOW (window))
+        bz_window_open_install_file (BZ_WINDOW (window), file);
+      g_object_unref (file);
+    }
   else
     open_flatpakref_take (self, file);
 }
