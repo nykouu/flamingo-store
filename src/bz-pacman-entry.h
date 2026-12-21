@@ -119,6 +119,15 @@ void
 bz_pacman_entry_set_gui (BzPacmanEntry *self,
                          gboolean       gui);
 
+/* A package installed from a file, which no repository and not the AUR
+ * has (its listing comes from the app description it installed) */
+gboolean
+bz_pacman_entry_is_local (BzPacmanEntry *self);
+
+void
+bz_pacman_entry_set_local (BzPacmanEntry *self,
+                           gboolean       local);
+
 gboolean
 bz_pacman_entry_launch (BzPacmanEntry *self,
                         GError       **error);

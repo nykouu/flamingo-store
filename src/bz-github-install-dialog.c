@@ -565,7 +565,7 @@ make_wine_page (BzGithubInstallDialog *self)
 
   adw_toolbar_view_add_top_bar (ADW_TOOLBAR_VIEW (view), adw_header_bar_new ());
   adw_toolbar_view_set_content (ADW_TOOLBAR_VIEW (view), GTK_WIDGET (page));
-  return g_object_ref_sink (adw_navigation_page_new (view, _ ("Windows Program")));
+  return g_object_ref_sink (adw_navigation_page_new (view, _ ("Windows Application")));
 }
 
 /* ------------------------------------------------------------------ */

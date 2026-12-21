@@ -2052,6 +2052,70 @@ appimages_changed (GFileMonitor     *monitor,
   self->appimage_scan = g_timeout_add (1000, appimages_rescan, self);
 }
 
+/* The packages installed from a file (pacman -U: Flamingo Files' and
+ * Flamingo Store's own releases), which no repository and not the AUR has:
+ * listed by the app description each installed (usr/share/metainfo), so
+ * an app's page, and App Details in the desktop's menus, find them. As
+ * the AUR's in their unique ID, as pacman's list of what is installed
+ * calls every package of no repository; not reinstallable (there is
+ * nothing to get it from) */
+static void
+add_local_entries (GPtrArray  *entries,
+                   GHashTable *foreign,
+                   GHashTable *sync)
+{
+  g_autoptr (GHashTable) listed = g_hash_table_new (g_str_hash, g_str_equal);
+  GHashTableIter iter;
+  gpointer       key   = NULL;
+  gpointer       value = NULL;
+
+  if (package_manager () != PM_PACMAN)
+    return;
+  for (guint i = 0; i < entries->len; i++)
+    g_hash_table_add (listed, (gpointer) bz_pacman_entry_get_name (BZ_PACMAN_ENTRY (g_ptr_array_index (entries, i))));
+
+  g_hash_table_iter_init (&iter, foreign);
+  while (g_hash_table_iter_next (&iter, &key, &value))
+    {
+      const char *name            = key;
+      const char *version         = value;
+      g_autoptr (GPtrArray) files = NULL;
+
+      if (g_hash_table_contains (listed, name) || g_hash_table_contains (sync, name))
+        continue;
+      files = installed_files (name, version);
+      for (guint i = 0; files != NULL && i < files->len; i++)
+        {
+          const char *file                = g_ptr_array_index (files, i);
+          g_autofree char *path           = NULL;
+          g_autoptr (GFile) gfile         = NULL;
+          g_autoptr (AsMetadata) metadata = NULL;
+          AsComponent *cpt                = NULL;
+          BzEntry     *entry              = NULL;
+
+          if (!(g_str_has_prefix (file, "usr/share/metainfo/") || g_str_has_prefix (file, "usr/share/appdata/")) ||
+              !(g_str_has_suffix (file, ".metainfo.xml") || g_str_has_suffix (file, ".appdata.xml")))
+            continue;
+          path     = g_strconcat ("/", file, NULL);
+          gfile    = g_file_new_for_path (path);
+          metadata = as_metadata_new ();
+          if (!as_metadata_parse_file (metadata, gfile, AS_FORMAT_KIND_XML, NULL))
+            continue;
+          cpt = as_metadata_get_component (metadata);
+          if (cpt == NULL || as_component_get_kind (cpt) != AS_COMPONENT_KIND_DESKTOP_APP ||
+              as_component_get_id (cpt) == NULL)
+            continue;
+          entry = make_entry (BZ_PACMAN_AUR_REPO, name, NULL, version, cpt, NULL, NULL);
+          if (entry == NULL)
+            continue;
+          bz_pacman_entry_set_local (BZ_PACMAN_ENTRY (entry), TRUE);
+          g_object_set (entry, "reinstallable", FALSE, NULL);
+          g_ptr_array_add (entries, entry);
+          break;
+        }
+    }
+}
+
 static DexFuture *
 retrieve_entries_fiber (TaskData *data)
 {
@@ -2281,6 +2345,7 @@ retrieve_entries_fiber (TaskData *data)
         }
     }
 
+  add_local_entries (entries, foreign, sync);
   add_appimage_entries (entries);
   add_github_entries (entries);
   g_debug ("%u entries of pacman's repositories, the AUR and ~/Applications", entries->len);

@@ -342,20 +342,22 @@ installed_as (BzInstallControls *self,
           if (bz_github_app_is_local (app))
             {
               if (app->kind == BZ_GITHUB_KIND_WINDOWS)
-                return g_strdup (g_strcmp0 (app->wine, "wine") == 0 ? _ ("Windows Program in Wine, from a File")
-                                                                    : _ ("Windows Program in Bottles, from a File"));
+                return g_strdup (g_strcmp0 (app->wine, "wine") == 0 ? _ ("Windows Application in Wine, from a File")
+                                                                    : _ ("Windows Application in Bottles, from a File"));
               /* Translators: "AppImage, from a File" */
               return g_strdup_printf (_ ("%s, from a File"), bz_github_kind_label (app->kind));
             }
           /* (a Windows program: in Bottles, or in a Wine container) */
           if (app->kind == BZ_GITHUB_KIND_WINDOWS)
-            return g_strdup (g_strcmp0 (app->wine, "wine") == 0 ? _ ("Windows Program in Wine, from GitHub")
-                                                                : _ ("Windows Program in Bottles, from GitHub"));
+            return g_strdup (g_strcmp0 (app->wine, "wine") == 0 ? _ ("Windows Application in Wine, from GitHub")
+                                                                : _ ("Windows Application in Bottles, from GitHub"));
           /* Translators: "AppImage from GitHub" */
           return g_strdup_printf (_ ("%s from GitHub"), bz_github_kind_label (app->kind));
         }
       if (bz_pacman_entry_is_appimage (p))
         return g_strdup (_ ("AppImage"));
+      if (bz_pacman_entry_is_local (p))
+        return g_strdup (_ ("Package, from a File"));
       if (bz_pacman_entry_is_aur (p))
         {
           const char *variant = bz_pacman_variant_label (bz_pacman_entry_get_name (p));

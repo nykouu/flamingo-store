@@ -46,6 +46,8 @@ struct _BzPacmanEntry
   char *version;
   /* an app with a window (Pamac's Software Mode, for the AUR) */
   gboolean gui;
+  /* installed from a package file: in no repository and not the AUR's */
+  gboolean local;
 };
 
 static void
@@ -77,7 +79,8 @@ clear_entry (BzPacmanEntry *self)
   g_clear_pointer (&self->base, g_free);
   g_clear_pointer (&self->repo, g_free);
   g_clear_pointer (&self->version, g_free);
-  self->gui = FALSE;
+  self->gui   = FALSE;
+  self->local = FALSE;
 }
 
 static void
@@ -173,6 +176,7 @@ bz_pacman_entry_real_serialize (BzSerializable  *serializable,
   if (self->version != NULL)
     g_variant_builder_add (builder, "{sv}", "pacman-version", g_variant_new_string (self->version));
   g_variant_builder_add (builder, "{sv}", "pacman-gui", g_variant_new_boolean (self->gui));
+  g_variant_builder_add (builder, "{sv}", "pacman-local", g_variant_new_boolean (self->local));
 
   bz_entry_serialize (BZ_ENTRY (self), builder);
 }
@@ -206,6 +210,8 @@ bz_pacman_entry_real_deserialize (BzSerializable *serializable,
         self->version = g_variant_dup_string (value, NULL);
       else if (g_strcmp0 (key, "pacman-gui") == 0)
         self->gui = g_variant_get_boolean (value);
+      else if (g_strcmp0 (key, "pacman-local") == 0)
+        self->local = g_variant_get_boolean (value);
     }
 
   return bz_entry_deserialize (BZ_ENTRY (self), import, error);
@@ -541,6 +547,21 @@ bz_pacman_entry_set_gui (BzPacmanEntry *self,
 {
   g_return_if_fail (BZ_IS_PACMAN_ENTRY (self));
   self->gui = gui;
+}
+
+gboolean
+bz_pacman_entry_is_local (BzPacmanEntry *self)
+{
+  g_return_val_if_fail (BZ_IS_PACMAN_ENTRY (self), FALSE);
+  return self->local;
+}
+
+void
+bz_pacman_entry_set_local (BzPacmanEntry *self,
+                           gboolean       local)
+{
+  g_return_if_fail (BZ_IS_PACMAN_ENTRY (self));
+  self->local = local;
 }
 
 gboolean

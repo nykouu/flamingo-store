@@ -4001,6 +4001,66 @@ command_line_open_location (BzApplication           *self,
   open_location_take (self, location, g_steal_pointer (&file));
 }
 
+/* The listing of an app a link names by its desktop ID when no catalogue
+ * calls it that: a package's app (Flamingo Files is
+ * io.github.nykouu.FlamingoFiles, its package flamingo-files). Its .desktop
+ * file is found, and then the package that owns it (pacman -Qqo), or else
+ * the program it runs; NULL when neither is listed */
+static BzEntryGroup *
+group_for_desktop_id (BzApplication *self,
+                      const char    *id,
+                      const char   **matched)
+{
+  g_autofree char *file_name     = g_strdup_printf ("%s.desktop", id);
+  g_autoptr (GPtrArray) dirs     = g_ptr_array_new_with_free_func (g_free);
+  g_autoptr (GPtrArray) names    = g_ptr_array_new_with_free_func (g_free);
+  const char *const *system_dirs = g_get_system_data_dirs ();
+  g_autofree char *pacman        = g_find_program_in_path ("pacman");
+
+  /* (the system's first: a package owns those; a copy in the user's own
+   * folder has the same program) */
+  for (guint i = 0; system_dirs[i] != NULL; i++)
+    g_ptr_array_add (dirs, g_build_filename (system_dirs[i], "applications", file_name, NULL));
+  g_ptr_array_add (dirs, g_build_filename (g_get_user_data_dir (), "applications", file_name, NULL));
+
+  for (guint i = 0; i < dirs->len; i++)
+    {
+      const char *path                = g_ptr_array_index (dirs, i);
+      g_autoptr (GKeyFile) desktop    = g_key_file_new ();
+      g_autofree char *exec           = NULL;
+      g_autofree char *owner          = NULL;
+      g_auto (GStrv) argv             = NULL;
+      const char      *pacman_argv[]  = { "pacman", "-Qqo", path, NULL };
+
+      if (!g_key_file_load_from_file (desktop, path, G_KEY_FILE_NONE, NULL))
+        continue;
+      if (pacman != NULL &&
+          g_spawn_sync (NULL, (char **) pacman_argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL,
+                        NULL, NULL, &owner, NULL, NULL, NULL) &&
+          owner != NULL && *g_strstrip (owner) != '\0' && strchr (owner, '\n') == NULL)
+        g_ptr_array_add (names, g_strdup (owner));
+      exec = g_key_file_get_string (desktop, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_EXEC, NULL);
+      if (exec != NULL && g_shell_parse_argv (exec, NULL, &argv, NULL) && argv[0] != NULL)
+        g_ptr_array_add (names, g_path_get_basename (argv[0]));
+    }
+
+  for (guint i = 0; i < names->len; i++)
+    {
+      const char      *name    = g_ptr_array_index (names, i);
+      g_autofree char *plain   = bz_pacman_strip_variant (name);
+      BzEntryGroup    *group   = NULL;
+      gpointer         key     = NULL;
+
+      for (const char *const *try = (const char *const[]) { name, plain, NULL }; *try != NULL; try++)
+        if (g_hash_table_lookup_extended (self->ids_to_groups, *try, &key, (gpointer *) &group))
+          {
+            *matched = key;
+            return group;
+          }
+    }
+  return NULL;
+}
+
 static void
 open_generic_id (BzApplication *self,
                  const char    *generic_id)
@@ -4073,6 +4133,8 @@ open_generic_id (BzApplication *self,
             }
         }
 
+      if (group == NULL)
+        group = group_for_desktop_id (self, generic_id, &matched_id);
       if (group == NULL)
         matched_id = original_id;
     }

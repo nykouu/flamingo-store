@@ -83,7 +83,7 @@ bz_github_kind_label (BzGithubKind kind)
     case BZ_GITHUB_KIND_ARCHIVE:
       return _ ("Archive");
     case BZ_GITHUB_KIND_WINDOWS:
-      return _ ("Windows Program");
+      return _ ("Windows Application");
     case BZ_GITHUB_KIND_NONE:
     default:
       return _ ("Other");
