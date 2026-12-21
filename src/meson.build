@@ -124,6 +124,7 @@ bz_sources = files(
   'bz-appimage-update.c',
   'bz-github-apps.c',
   'bz-github-install-dialog.c',
+  'bz-launcher-progress.c',
   'bz-multi-backend.c',
   'bz-malcontent-service.c',
   'bz-metainfo-preview.c',

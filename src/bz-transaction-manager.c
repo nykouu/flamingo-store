@@ -26,6 +26,7 @@
 
 #include "bz-backend-transaction-op-payload.h"
 #include "bz-backend-transaction-op-progress-payload.h"
+#include "bz-launcher-progress.h"
 #include "bz-marshalers.h"
 #include "bz-transaction-manager.h"
 #include "env.h"
@@ -412,6 +413,9 @@ bz_transaction_manager_init (BzTransactionManager *self)
   self->removal_trackers = gtk_filter_list_model_new (
       g_object_ref (G_LIST_MODEL (self->all_trackers)),
       GTK_FILTER (removal_filter));
+
+  /* (and on the Store's launcher icon) */
+  bz_launcher_progress_watch (G_OBJECT (self));
 }
 
 BzTransactionManager *
