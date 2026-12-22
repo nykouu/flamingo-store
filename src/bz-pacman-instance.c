@@ -2069,10 +2069,23 @@ add_local_entries (GPtrArray  *entries,
   gpointer       key   = NULL;
   gpointer       value = NULL;
 
+  g_autoptr (GPtrArray) github = NULL;
+
   if (package_manager () != PM_PACMAN)
     return;
   for (guint i = 0; i < entries->len; i++)
     g_hash_table_add (listed, (gpointer) bz_pacman_entry_get_name (BZ_PACMAN_ENTRY (g_ptr_array_index (entries, i))));
+  /* (nor one the Store installed itself, from a GitHub release or a file:
+   * that app has its own listing, add_github_entries; Transmogrify was
+   * listed twice, 2026-12-21) */
+  github = bz_github_apps_load ();
+  for (guint i = 0; i < github->len; i++)
+    {
+      BzGithubApp *app = g_ptr_array_index (github, i);
+
+      if (app->installed != NULL && *app->installed != '\0')
+        g_hash_table_add (listed, app->installed);
+    }
 
   g_hash_table_iter_init (&iter, foreign);
   while (g_hash_table_iter_next (&iter, &key, &value))
