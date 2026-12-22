@@ -1394,6 +1394,9 @@ enumerate_disk_groups_fiber (BzWeakRef *wr)
           const char *id           = NULL;
           gboolean    is_installed = FALSE;
 
+          /* (its name as its project spells it, when one was found) */
+          bz_upstream_spelling_apply (group);
+
           is_installed = bz_entry_group_reconcile_with_installed_set (group, self->installed_set);
 
           if (!has_flathub_group &&
@@ -2597,6 +2600,9 @@ ensure_group_and_add (BzApplication *self,
 
       group = new_group;
     }
+  /* (its name as its project spells it, when one was found: entries made
+   * again by a refresh have their package's own) */
+  bz_upstream_spelling_apply (group);
 
   if (installed && !g_list_store_find (self->installed_apps, group, NULL))
     g_list_store_insert_sorted (

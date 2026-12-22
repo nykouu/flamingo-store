@@ -38,6 +38,22 @@ bz_upstream_metainfo_fill (BzPacmanEntry       *entry,
                            BzEntryGroup        *group,
                            BzEntryCacheManager *cache);
 
+/* The names found for packages as their projects spell them (Transmogrify
+ * for transmogrify), kept in the cache folder so a listing has its name
+ * from the start, not once the project was asked again: the one kept for
+ * @id (NULL for none), and keeping one */
+char *
+bz_upstream_spelling_lookup (const char *id);
+
+void
+bz_upstream_spelling_keep (const char *id,
+                           const char *title);
+
+/* @group's title as kept, when one is and the AUR's packages alone are
+ * its (a catalogue's name, when one names it, stays) */
+void
+bz_upstream_spelling_apply (BzEntryGroup *group);
+
 G_END_DECLS
 
 /* End of bz-upstream-metainfo.h */

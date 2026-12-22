@@ -1420,6 +1420,7 @@ fetched_cb (GObject      *object,
           g_object_set (entry, "title", title, NULL);
           if (group != NULL)
             bz_entry_group_set_title (group, title);
+          bz_upstream_spelling_keep (bz_entry_get_id (entry), title);
         }
     }
 
@@ -1429,6 +1430,7 @@ fetched_cb (GObject      *object,
       g_object_set (entry, "title", found->title, NULL);
       if (group != NULL)
         bz_entry_group_set_title (group, found->title);
+      bz_upstream_spelling_keep (bz_entry_get_id (entry), found->title);
     }
 
   /* (it comes before the AUR's packages its project told nothing of) */
@@ -1459,6 +1461,100 @@ fetched_cb (GObject      *object,
   /* kept, so the copies the cache hands out later have it too */
   if (cache != NULL && !bz_entry_is_holding (entry))
     dex_future_disown (bz_entry_cache_manager_add (cache, entry));
+}
+
+static GMutex      spelling_mutex;
+static GHashTable *spellings = NULL;   /* id -> title */
+
+static char *
+spellings_path (void)
+{
+  return g_build_filename (g_get_user_cache_dir (), APPLICATION_ID, "spellings", NULL);
+}
+
+/* (read once, the first time one is asked for; under the mutex) */
+static void
+spellings_load (void)
+{
+  g_autofree char *path     = NULL;
+  g_autofree char *contents = NULL;
+  g_auto (GStrv) lines      = NULL;
+
+  if (spellings != NULL)
+    return;
+  spellings = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+  path      = spellings_path ();
+  if (!g_file_get_contents (path, &contents, NULL, NULL))
+    return;
+  lines = g_strsplit (contents, "\n", -1);
+  for (guint i = 0; lines[i] != NULL; i++)
+    {
+      char *tab = strchr (lines[i], '\t');
+
+      if (tab == NULL || tab == lines[i] || tab[1] == '\0')
+        continue;
+      *tab = '\0';
+      g_hash_table_replace (spellings, g_strdup (lines[i]), g_strdup (tab + 1));
+    }
+}
+
+char *
+bz_upstream_spelling_lookup (const char *id)
+{
+  char *title = NULL;
+
+  if (id == NULL)
+    return NULL;
+  g_mutex_lock (&spelling_mutex);
+  spellings_load ();
+  title = g_strdup (g_hash_table_lookup (spellings, id));
+  g_mutex_unlock (&spelling_mutex);
+  return title;
+}
+
+void
+bz_upstream_spelling_keep (const char *id,
+                           const char *title)
+{
+  g_autoptr (GString) out = NULL;
+  g_autofree char *path   = NULL;
+  g_autofree char *dir    = NULL;
+  GHashTableIter   iter;
+  gpointer         key    = NULL;
+  gpointer         value  = NULL;
+
+  if (id == NULL || title == NULL || *title == '\0' || strchr (title, '\n') != NULL || strchr (title, '\t') != NULL)
+    return;
+  g_mutex_lock (&spelling_mutex);
+  spellings_load ();
+  if (g_strcmp0 (g_hash_table_lookup (spellings, id), title) == 0)
+    {
+      g_mutex_unlock (&spelling_mutex);
+      return;
+    }
+  g_hash_table_replace (spellings, g_strdup (id), g_strdup (title));
+  out = g_string_new (NULL);
+  g_hash_table_iter_init (&iter, spellings);
+  while (g_hash_table_iter_next (&iter, &key, &value))
+    g_string_append_printf (out, "%s\t%s\n", (const char *) key, (const char *) value);
+  g_mutex_unlock (&spelling_mutex);
+
+  path = spellings_path ();
+  dir  = g_path_get_dirname (path);
+  g_mkdir_with_parents (dir, 0755);
+  g_file_set_contents (path, out->str, out->len, NULL);
+}
+
+void
+bz_upstream_spelling_apply (BzEntryGroup *group)
+{
+  g_autofree char *title = NULL;
+
+  if (!bz_entry_group_is_aur_only (group))
+    return;
+  title = bz_upstream_spelling_lookup (bz_entry_group_get_id (group));
+  if (title != NULL)
+    bz_entry_group_set_title (group, title);
 }
 
 void
