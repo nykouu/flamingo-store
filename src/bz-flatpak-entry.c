@@ -45,6 +45,9 @@ struct _BzFlatpakEntry
   gboolean  user;
   gboolean  is_bundle;
   gboolean  is_installed_ref;
+  /* no catalogue describes it (its remote publishes none: Shrimply's):
+   * its icon is the icon theme's, its name its own menu entry's */
+  gboolean  theme_icon;
   char     *flatpak_name;
   char     *flatpak_id;
   char     *flatpak_version;
@@ -94,6 +97,16 @@ clear_entry (BzFlatpakEntry *self);
 
 static void
 apply_icon_theme (BzFlatpakEntry *self);
+
+static void
+apply_desktop_file (BzFlatpakEntry *self,
+                    FlatpakRef     *ref);
+
+static gboolean
+apply_desktop_file_of (BzFlatpakEntry *self,
+                       FlatpakRef     *ref,
+                       const char     *app,
+                       const char     *dev);
 
 static void
 bz_flatpak_entry_dispose (GObject *object)
@@ -284,6 +297,7 @@ bz_flatpak_entry_real_serialize (BzSerializable  *serializable,
   g_variant_builder_add (builder, "{sv}", "user", g_variant_new_boolean (self->user));
   g_variant_builder_add (builder, "{sv}", "is-bundle", g_variant_new_boolean (self->is_bundle));
   g_variant_builder_add (builder, "{sv}", "is-installed-ref", g_variant_new_boolean (self->is_installed_ref));
+  g_variant_builder_add (builder, "{sv}", "theme-icon", g_variant_new_boolean (self->theme_icon));
   if (self->bundle_path != NULL)
     g_variant_builder_add (builder, "{sv}", "bundle-path", g_variant_new_string (self->bundle_path));
   if (self->flatpak_name != NULL)
@@ -331,6 +345,8 @@ bz_flatpak_entry_real_deserialize (BzSerializable *serializable,
         self->is_bundle = g_variant_get_boolean (value);
       else if (g_strcmp0 (key, "is-installed-ref") == 0)
         self->is_installed_ref = g_variant_get_boolean (value);
+      else if (g_strcmp0 (key, "theme-icon") == 0)
+        self->theme_icon = g_variant_get_boolean (value);
       else if (g_strcmp0 (key, "bundle-path") == 0)
         self->bundle_path = g_variant_dup_string (value, NULL);
       else if (g_strcmp0 (key, "flatpak-name") == 0)
@@ -351,10 +367,12 @@ bz_flatpak_entry_real_deserialize (BzSerializable *serializable,
         self->addon_extension_of_ref = g_variant_dup_string (value, NULL);
     }
 
-  if (self->is_installed_ref)
+  /* (after the entry's own: that clears its icon first) */
+  if (!bz_entry_deserialize (BZ_ENTRY (self), import, error))
+    return FALSE;
+  if ((self->is_installed_ref || self->theme_icon) && bz_entry_get_icon_paintable (BZ_ENTRY (self)) == NULL)
     apply_icon_theme (self);
-
-  return bz_entry_deserialize (BZ_ENTRY (self), import, error);
+  return TRUE;
 }
 
 static void
@@ -575,6 +593,13 @@ bz_flatpak_entry_new_for_ref (FlatpakRef    *ref,
       if (!result)
         return NULL;
     }
+  else if (kinds & BZ_ENTRY_KIND_APPLICATION)
+    {
+      /* (no catalogue says what it is: its own menu entry, when it is
+       * installed in either installation, its icon the icon theme's) */
+      self->theme_icon = TRUE;
+      apply_desktop_file (self, ref);
+    }
 
   g_object_get (self, "icon-paintable", &icon_paintable, NULL);
   if (icon_paintable == NULL)
@@ -600,8 +625,13 @@ bz_flatpak_entry_new_for_ref (FlatpakRef    *ref,
                 }
             }
         }
-      else if (FLATPAK_IS_INSTALLED_REF (ref))
-        apply_icon_theme (self);
+      else if (FLATPAK_IS_INSTALLED_REF (ref) || self->theme_icon)
+        {
+          /* (it sets the entry's icon: kept, not overwritten by the empty
+           * one below) */
+          apply_icon_theme (self);
+          g_object_get (self, "icon-paintable", &icon_paintable, NULL);
+        }
     }
 
   g_object_get (self, "title", &title, NULL);
@@ -855,6 +885,88 @@ clear_entry (BzFlatpakEntry *self)
   g_clear_object (&self->runtime_result);
 }
 
+/* A development build's suffix (dev.shrimply.Shrimply.Dev), its label,
+ * and the app it is a build of; NULL for none */
+static const char *
+dev_build (const char *name,
+           char      **base)
+{
+  static const char *const suffixes[][2] = { { ".Devel", "Devel" }, { ".Dev", "Dev" }, { ".Nightly", "Nightly" },
+                                             { ".Beta", "Beta" }, { ".Canary", "Canary" } };
+
+  for (guint i = 0; i < G_N_ELEMENTS (suffixes); i++)
+    if (g_str_has_suffix (name, suffixes[i][0]) && strlen (name) > strlen (suffixes[i][0]))
+      {
+        *base = g_strndup (name, strlen (name) - strlen (suffixes[i][0]));
+        return suffixes[i][1];
+      }
+  return NULL;
+}
+
+/* The name and description of an app no catalogue describes, from the
+ * menu entry it exports: the deployment's own when @ref is installed, else
+ * either installation's exports (one installed from the same remote); a
+ * development build none is installed of, the app's own, its name marked
+ * ("Shrimply (Dev)") */
+static void
+apply_desktop_file (BzFlatpakEntry *self,
+                    FlatpakRef     *ref)
+{
+  g_autofree char *base = NULL;
+  const char      *dev  = dev_build (flatpak_ref_get_name (ref), &base);
+
+  for (int pass = 0; pass < (dev != NULL ? 2 : 1); pass++)
+    {
+      const char *app = pass == 0 ? flatpak_ref_get_name (ref) : base;
+
+      if (apply_desktop_file_of (self, ref, app, pass == 1 ? dev : NULL))
+        return;
+    }
+}
+
+static gboolean
+apply_desktop_file_of (BzFlatpakEntry *self,
+                       FlatpakRef     *ref,
+                       const char     *app,
+                       const char     *dev)
+{
+  g_autofree char *file          = g_strdup_printf ("%s.desktop", app);
+  g_autoptr (GPtrArray) paths    = g_ptr_array_new_with_free_func (g_free);
+
+  if (FLATPAK_IS_INSTALLED_REF (ref) && dev == NULL)
+    {
+      const char *deploy = flatpak_installed_ref_get_deploy_dir (FLATPAK_INSTALLED_REF (ref));
+
+      if (deploy != NULL)
+        g_ptr_array_add (paths, g_build_filename (deploy, "export", "share", "applications", file, NULL));
+    }
+  g_ptr_array_add (paths, g_build_filename (g_get_user_data_dir (), "flatpak", "exports", "share", "applications", file, NULL));
+  g_ptr_array_add (paths, g_build_filename ("/var/lib/flatpak", "exports", "share", "applications", file, NULL));
+
+  for (guint i = 0; i < paths->len; i++)
+    {
+      g_autoptr (GKeyFile) desktop = g_key_file_new ();
+      g_autofree char *name        = NULL;
+      g_autofree char *comment     = NULL;
+
+      if (!g_key_file_load_from_file (desktop, g_ptr_array_index (paths, i), G_KEY_FILE_NONE, NULL))
+        continue;
+      name    = g_key_file_get_locale_string (desktop, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NAME, NULL, NULL);
+      comment = g_key_file_get_locale_string (desktop, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_COMMENT, NULL, NULL);
+      if (name != NULL && *name != '\0')
+        {
+          /* Translators: a development build of an app: "Shrimply (Dev)" */
+          g_autofree char *title = dev != NULL ? g_strdup_printf (_ ("%s (%s)"), name, dev) : g_strdup (name);
+
+          g_object_set (self, "title", title, NULL);
+        }
+      if (comment != NULL && *comment != '\0')
+        g_object_set (self, "description", comment, NULL);
+      return TRUE;
+    }
+  return FALSE;
+}
+
 static void
 apply_icon_theme (BzFlatpakEntry *self)
 {
@@ -871,7 +983,21 @@ apply_icon_theme (BzFlatpakEntry *self)
                   ? bz_state_info_get_user_icon_theme (state)
                   : bz_state_info_get_system_icon_theme (state);
 
-  if (theme != NULL)
+  /* (a development build with no icon of its own: the app's) */
+  if (theme != NULL && self->theme_icon && !gtk_icon_theme_has_icon (theme, icon_name))
+    {
+      g_autofree char *base = NULL;
+
+      if (dev_build (icon_name, &base) != NULL && gtk_icon_theme_has_icon (theme, base))
+        {
+          g_autoptr (GtkIconPaintable) paintable = gtk_icon_theme_lookup_icon (theme, base, NULL, 128, 1, GTK_TEXT_DIR_NONE, 0);
+
+          g_object_set (self, "icon-paintable", paintable, NULL);
+          return;
+        }
+    }
+  /* (an icon the theme has not: none, rather than its "missing" picture) */
+  if (theme != NULL && (!self->theme_icon || gtk_icon_theme_has_icon (theme, icon_name)))
     {
       g_autoptr (GtkIconPaintable) paintable = NULL;
 
