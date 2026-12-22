@@ -709,6 +709,17 @@ bz_application_open_location_action (GSimpleAction *action,
 }
 
 static void
+aur_in_distrobox_changed (BzApplication *self,
+                          const char    *key,
+                          GSettings     *settings)
+{
+  if (self->sync != NULL && dex_future_is_pending (self->sync))
+    return;
+  dex_clear (&self->sync);
+  self->sync = make_sync_future (self);
+}
+
+static void
 bz_application_sync_remotes_action (GSimpleAction *action,
                                     GVariant      *parameter,
                                     gpointer       user_data)
@@ -3654,6 +3665,13 @@ init_service_struct (BzApplication *self,
       self->settings,
       "changed::aur-apps-only",
       G_CALLBACK (show_hide_app_setting_changed),
+      self);
+  /* (AUR Support in a Container turned on or off: the AUR's packages
+   * listed again, or not) */
+  g_signal_connect_swapped (
+      self->settings,
+      "changed::aur-in-distrobox",
+      G_CALLBACK (aur_in_distrobox_changed),
       self);
 
   bz_state_info_set_show_only_foss (

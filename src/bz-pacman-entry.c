@@ -32,6 +32,7 @@
 #include <glib/gi18n.h>
 #include <string.h>
 
+#include "bz-distrobox.h"
 #include "bz-github-apps.h"
 #include "bz-pacman-entry.h"
 #include "bz-serializable.h"
@@ -634,6 +635,35 @@ bz_pacman_entry_launch (BzPacmanEntry *self,
     }
   else
     argv[2] = self->name;
+
+  /* (another system's AUR package: in the Arch container, its app the menu
+   * entry distrobox-export made, AUR Support in a Container) */
+  if (bz_pacman_entry_is_aur (self) && !bz_pacman_entry_is_local (self) && !bz_pacman_entry_is_github (self) &&
+      bz_distrobox_aur_wanted ())
+    {
+      if (!bz_distrobox_run (BZ_BOX_ARCH, argv, &output, NULL, error))
+        return FALSE;
+      files = g_strsplit (output != NULL ? output : "", "\n", -1);
+      for (guint i = 0; files[i] != NULL; i++)
+        {
+          g_autofree char *base  = NULL;
+          g_autofree char *named = NULL;
+          g_autofree char *host  = NULL;
+          g_autoptr (GDesktopAppInfo) info = NULL;
+
+          g_strstrip (files[i]);
+          if (!g_str_has_prefix (files[i], "/usr/share/applications/") || !g_str_has_suffix (files[i], ".desktop"))
+            continue;
+          base  = g_path_get_basename (files[i]);
+          named = g_strdup_printf ("%s-%s", bz_distrobox_name (BZ_BOX_ARCH), base);
+          host  = g_build_filename (g_get_user_data_dir (), "applications", named, NULL);
+          info  = g_desktop_app_info_new_from_filename (host);
+          if (info != NULL && !g_desktop_app_info_get_nodisplay (info))
+            return g_app_info_launch (G_APP_INFO (info), NULL, NULL, error);
+        }
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, _ ("%s has no app to open"), self->name);
+      return FALSE;
+    }
   subprocess = g_subprocess_newv (argv, G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, error);
   if (subprocess == NULL ||
       !g_subprocess_communicate_utf8 (subprocess, NULL, NULL, &output, NULL, error))

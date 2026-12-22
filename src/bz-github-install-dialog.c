@@ -72,6 +72,7 @@ static const BzGithubKind kind_order[] = {
   BZ_GITHUB_KIND_FLATPAK,
   BZ_GITHUB_KIND_NATIVE,
   BZ_GITHUB_KIND_ARCHIVE,
+  BZ_GITHUB_KIND_BOX,
   BZ_GITHUB_KIND_WINDOWS,
 };
 
@@ -88,6 +89,9 @@ kind_description (BzGithubKind kind)
       return _ ("Installed with your system’s other packages: asks for your password");
     case BZ_GITHUB_KIND_ARCHIVE:
       return _ ("Unpacked into a folder in your Applications folder, with a menu entry");
+    case BZ_GITHUB_KIND_BOX:
+      return _ ("Another system’s package, installed in a Distrobox container of that system, with a menu entry; "
+                "the container is made the first time, which takes a few minutes");
     case BZ_GITHUB_KIND_WINDOWS:
       {
         const char *wine = bz_github_wine_runtime ();

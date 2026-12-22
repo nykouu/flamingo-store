@@ -48,6 +48,7 @@
 #include <sys/stat.h>
 #include <sys/utsname.h>
 
+#include "bz-distrobox.h"
 #include "bz-aur-review.h"
 
 #define AUR_SNAPSHOT     "https://aur.archlinux.org/cgit/aur.git/snapshot/%s.tar.gz"
@@ -201,6 +202,15 @@ capture (const char *const *argv,
   g_autoptr (GSubprocessLauncher) launcher = NULL;
   g_autoptr (GSubprocess) subprocess       = NULL;
 
+  g_autoptr (GPtrArray) boxed              = NULL;
+
+  /* (on a system that is not Arch Linux, the AUR's packages are built and
+   * installed in an Arch container: its pacman is asked, bz-distrobox.c) */
+  if (g_strcmp0 (argv[0], "pacman") == 0 && bz_distrobox_aur_wanted ())
+    {
+      boxed = bz_distrobox_argv (BZ_BOX_ARCH, argv);
+      argv  = (const char *const *) boxed->pdata;
+    }
   launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDOUT_PIPE |
                                         G_SUBPROCESS_FLAGS_STDERR_MERGE);
   g_subprocess_launcher_setenv (launcher, "LC_ALL", "C.UTF-8", TRUE);
@@ -457,7 +467,44 @@ read_srcinfo_replaces (const char *dir)
     return replaces;
 
   owner = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
-  local = g_dir_open ("/var/lib/pacman/local", 0, NULL);
+  /* (in the Arch container: its packages, as pacman -Qi says them) */
+  if (bz_distrobox_aur_wanted ())
+    {
+      const char *const qi[] = { "pacman", "-Qi", NULL };
+      g_autofree char *out   = NULL;
+      g_auto (GStrv) qlines  = NULL;
+      g_autofree char *pkg   = NULL;
+
+      if (capture (qi, NULL, &out, NULL, NULL, NULL) && out != NULL)
+        {
+          qlines = g_strsplit (out, "\n", -1);
+          for (guint i = 0; qlines[i] != NULL; i++)
+            {
+              char *colon = strchr (qlines[i], ':');
+              g_autofree char *key = colon != NULL ? g_strstrip (g_strndup (qlines[i], colon - qlines[i])) : NULL;
+              const char *value    = colon != NULL ? colon + 1 : NULL;
+
+              if (key == NULL)
+                continue;
+              if (g_strcmp0 (key, "Name") == 0)
+                {
+                  g_free (pkg);
+                  pkg = g_strstrip (g_strdup (value));
+                  g_hash_table_replace (owner, g_strdup (pkg), g_strdup (pkg));
+                }
+              else if (g_strcmp0 (key, "Provides") == 0 && pkg != NULL)
+                {
+                  g_auto (GStrv) provides = g_strsplit (g_strstrip ((char *) value), " ", -1);
+
+                  for (guint j = 0; provides[j] != NULL; j++)
+                    if (*provides[j] != '\0' && g_strcmp0 (provides[j], "None") != 0)
+                      g_hash_table_insert (owner, g_strndup (provides[j], strcspn (provides[j], "<>=")), g_strdup (pkg));
+                }
+            }
+        }
+    }
+  else
+    local = g_dir_open ("/var/lib/pacman/local", 0, NULL);
   while (local != NULL && (name = g_dir_read_name (local)) != NULL)
     {
       g_autofree char *desc  = g_build_filename ("/var/lib/pacman/local", name, "desc", NULL);
@@ -861,6 +908,19 @@ prepare_thread (GTask        *task,
   prepared->aur_dirs = g_ptr_array_new_with_free_func (g_free);
   prepared->aur_shas = g_ptr_array_new_with_free_func (g_free);
 
+  /* (the Arch container made first, when it builds there: the first time,
+   * minutes) */
+  if (bz_distrobox_aur_wanted ())
+    {
+      g_autoptr (GError) box_error = NULL;
+
+      if (!bz_distrobox_ensure (BZ_BOX_ARCH, NULL, NULL, cancellable, &box_error))
+        {
+          prepared_free (prepared);
+          g_task_return_error (task, g_steal_pointer (&box_error));
+          return;
+        }
+    }
   prepared->deps = read_srcinfo_deps (prepared->dir);
   resolve_deps (prepared->deps, cancellable);
   /* (those only the AUR has: built first, their files shown too) */
@@ -869,7 +929,9 @@ prepare_thread (GTask        *task,
 
   /* what would stop the build */
   tools = g_ptr_array_new_with_free_func (g_free);
-  for (const char *const *tool = (const char *const[]) { "makepkg", "fakeroot", "pkexec", NULL }; *tool != NULL; tool++)
+  /* (the Arch container has its own, set up when it was made) */
+  for (const char *const *tool = (const char *const[]) { "makepkg", "fakeroot", "pkexec", NULL };
+       *tool != NULL && !bz_distrobox_aur_wanted (); tool++)
     {
       g_autofree char *found = g_find_program_in_path (*tool);
 

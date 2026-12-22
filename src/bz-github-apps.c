@@ -47,12 +47,13 @@
 #include <string.h>
 #include <sys/utsname.h>
 
+#include "bz-distrobox.h"
 #include "bz-github-apps.h"
 
 /* ------------------------------------------------------------------ */
 /* kinds */
 
-static const char *kind_names[] = { "none", "appimage", "flatpak", "native", "archive", "windows" };
+static const char *kind_names[] = { "none", "appimage", "flatpak", "native", "archive", "windows", "box" };
 
 const char *
 bz_github_kind_to_string (BzGithubKind kind)
@@ -84,6 +85,8 @@ bz_github_kind_label (BzGithubKind kind)
       return _ ("Archive");
     case BZ_GITHUB_KIND_WINDOWS:
       return _ ("Windows Application");
+    case BZ_GITHUB_KIND_BOX:
+      return _ ("Package in a Container");
     case BZ_GITHUB_KIND_NONE:
     default:
       return _ ("Other");
@@ -138,6 +141,7 @@ bz_github_app_free (BzGithubApp *app)
   g_free (app->wine);
   g_free (app->bottle);
   g_free (app->program);
+  g_free (app->box);
   g_free (app);
 }
 
@@ -162,6 +166,7 @@ bz_github_app_copy (const BzGithubApp *app)
   copy->bottle      = g_strdup (app->bottle);
   copy->program     = g_strdup (app->program);
   copy->game        = app->game;
+  copy->box         = g_strdup (app->box);
   return copy;
 }
 
@@ -357,12 +362,16 @@ bz_github_classify (const char *name,
     kind = BZ_GITHUB_KIND_APPIMAGE;
   else if (ends_with (lower, ".flatpak"))
     kind = BZ_GITHUB_KIND_FLATPAK;
+  /* (another system's: in a container of that system, when Distrobox is
+   * there) */
   else if (ends_with (lower, ".pkg.tar.zst") || ends_with (lower, ".pkg.tar.xz"))
-    kind = g_strcmp0 (native, "pacman") == 0 ? BZ_GITHUB_KIND_NATIVE : BZ_GITHUB_KIND_NONE;
+    kind = g_strcmp0 (native, "pacman") == 0 ? BZ_GITHUB_KIND_NATIVE : bz_distrobox_available () ? BZ_GITHUB_KIND_BOX : BZ_GITHUB_KIND_NONE;
   else if (ends_with (lower, ".deb"))
-    kind = g_strcmp0 (native, "apt") == 0 ? BZ_GITHUB_KIND_NATIVE : BZ_GITHUB_KIND_NONE;
+    kind = g_strcmp0 (native, "apt") == 0 ? BZ_GITHUB_KIND_NATIVE : bz_distrobox_available () ? BZ_GITHUB_KIND_BOX : BZ_GITHUB_KIND_NONE;
   else if (ends_with (lower, ".rpm"))
-    kind = (g_strcmp0 (native, "dnf") == 0 || g_strcmp0 (native, "zypper") == 0) ? BZ_GITHUB_KIND_NATIVE : BZ_GITHUB_KIND_NONE;
+    kind = (g_strcmp0 (native, "dnf") == 0 || g_strcmp0 (native, "zypper") == 0) ? BZ_GITHUB_KIND_NATIVE
+           : bz_distrobox_available ()                                            ? BZ_GITHUB_KIND_BOX
+                                                                                    : BZ_GITHUB_KIND_NONE;
   else if (ends_with (lower, ".tar.gz") || ends_with (lower, ".tgz") || ends_with (lower, ".tar.xz") ||
            ends_with (lower, ".txz") || ends_with (lower, ".tar.bz2") || ends_with (lower, ".tar.zst") ||
            ends_with (lower, ".zip"))
@@ -725,6 +734,7 @@ load_locked (void)
       app->bottle      = dup_member (o, "bottle");
       app->program     = dup_member (o, "program");
       app->game        = json_object_get_boolean_member_with_default (o, "game", FALSE);
+      app->box         = dup_member (o, "box");
       if (!good_name (app->owner) || !good_name (app->repo) || app->kind == BZ_GITHUB_KIND_NONE)
         {
           bz_github_app_free (app);
@@ -796,6 +806,8 @@ save_locked (GPtrArray *apps,
           json_builder_set_member_name (builder, "game");
           json_builder_add_boolean_value (builder, app->game);
         }
+      if (app->kind == BZ_GITHUB_KIND_BOX)
+        STR ("box", app->box);
       json_builder_end_object (builder);
     }
   json_builder_end_array (builder);
@@ -1462,6 +1474,48 @@ install_native (const char  *file,
   if (!run (argv, NULL, 60 * 30, &out, NULL, error))
     return FALSE;
   g_set_str (&app->installed, name);
+  return TRUE;
+}
+
+/* Another system's package (@name, the file's own name) in a container of
+ * that system, made the first time; its apps put in the menu */
+static void
+box_status (const char *status,
+            gpointer    user_data)
+{
+  Progress *pr = user_data;
+
+  if (pr != NULL && pr->progress != NULL)
+    pr->progress (pr->base, status, pr->user_data);
+}
+
+static gboolean
+install_box (const char   *file,
+             const char   *name,
+             BzGithubApp  *app,
+             Progress     *pr,
+             GCancellable *cancellable,
+             GError      **error)
+{
+  BzBox            box     = bz_distrobox_for_file (name);
+  g_autofree char *package = NULL;
+  g_autoptr (GPtrArray) menus = NULL;
+  const char *arch[]       = { "pkexec", "pacman", "-U", "--noconfirm", file, NULL };
+  const char *debian[]     = { "pkexec", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "--yes", file, NULL };
+  const char *fedora[]     = { "pkexec", "dnf", "--assumeyes", "install", file, NULL };
+
+  if (!bz_distrobox_ensure (box, box_status, pr, cancellable, error))
+    return FALSE;
+  package = bz_distrobox_package_name (box, file, error);
+  if (package == NULL)
+    return FALSE;
+  box_status (_ ("Installing"), pr);
+  if (!bz_distrobox_run (box, box == BZ_BOX_ARCH ? arch : box == BZ_BOX_DEBIAN ? debian : fedora, NULL, cancellable, error))
+    return FALSE;
+  menus = bz_distrobox_export_apps (box, package, NULL);
+  g_set_str (&app->installed, package);
+  g_set_str (&app->box, bz_distrobox_name (box));
+  g_set_str (&app->menu, menus->len > 0 ? g_ptr_array_index (menus, 0) : NULL);
   return TRUE;
 }
 
@@ -2588,6 +2642,13 @@ bz_github_install (SoupSession           *session,
         ok = install_windows (file, asset->name, app, was, game, &ip, cancellable, error);
       }
       break;
+    case BZ_GITHUB_KIND_BOX:
+      {
+        Progress ip = { progress, user_data, 0.85, 0.1, -1 };
+
+        ok = install_box (file, asset->name, app, &ip, cancellable, error);
+      }
+      break;
     case BZ_GITHUB_KIND_NONE:
     default:
       g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, _ ("This file can’t be installed"));
@@ -2714,6 +2775,21 @@ bz_github_remove (const BzGithubApp *app,
             }
         }
       remove_menu (app->menu);
+      break;
+    case BZ_GITHUB_KIND_BOX:
+      /* (its apps out of the menu, then the package out of its container;
+       * the container stays, for the others in it) */
+      if (app->installed != NULL && bz_distrobox_from_name (app->box) != BZ_BOX_NONE)
+        {
+          BzBox       box      = bz_distrobox_from_name (app->box);
+          const char *arch[]   = { "pkexec", "pacman", "-Rs", "--noconfirm", app->installed, NULL };
+          const char *debian[] = { "pkexec", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "remove", "--yes", app->installed, NULL };
+          const char *fedora[] = { "pkexec", "dnf", "--assumeyes", "remove", app->installed, NULL };
+
+          bz_distrobox_unexport_apps (box, app->installed);
+          if (!bz_distrobox_run (box, box == BZ_BOX_ARCH ? arch : box == BZ_BOX_DEBIAN ? debian : fedora, NULL, cancellable, error))
+            return FALSE;
+        }
       break;
     case BZ_GITHUB_KIND_NONE:
     default:

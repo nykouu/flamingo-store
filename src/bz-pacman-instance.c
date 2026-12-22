@@ -65,6 +65,7 @@
 #include <string.h>
 
 #include "bz-appimage-update.h"
+#include "bz-distrobox.h"
 #include "bz-appstream-parser.h"
 #include "bz-async-texture.h"
 #include "bz-aur-review.h"
@@ -660,8 +661,17 @@ read_local_packages (gboolean      foreign_only,
 
   if (pm != PM_PACMAN && pm != PM_NONE)
     {
+      /* (the AUR's packages here are the Arch container's: AUR Support in
+       * a Container, bz-distrobox.c) */
       if (foreign_only)
-        return g_steal_pointer (&result);
+        {
+          if (bz_distrobox_aur_wanted ())
+            {
+              g_hash_table_unref (result);
+              return bz_distrobox_foreign_packages (BZ_BOX_ARCH, cancellable);
+            }
+          return g_steal_pointer (&result);
+        }
       if (!run_command (pm == PM_APT ? dpkg : rpm, &output, cancellable, error))
         return NULL;
       lines = g_strsplit (output, "\n", -1);
@@ -1093,8 +1103,8 @@ aur_meta_load (GCancellable *cancellable)
   GStatBuf st                    = { 0 };
   gboolean exists                = FALSE;
 
-  /* (Arch's alone) */
-  if (package_manager () != PM_PACMAN)
+  /* (Arch's alone, or another system's AUR Support in a Container) */
+  if (package_manager () != PM_PACMAN && !bz_distrobox_aur_wanted ())
     return NULL;
 
   /* (a search and the refresh can want it at once: one fetches it) */
@@ -2438,6 +2448,15 @@ retrieve_install_ids_fiber (TaskData *data)
                             bz_pacman_format_unique (pkg != NULL ? pkg->repo : BZ_PACMAN_AUR_REPO, key),
                             g_strdup (value));
     }
+  /* (the AUR's, in the Arch container: AUR Support in a Container) */
+  if (package_manager () != PM_PACMAN && bz_distrobox_aur_wanted ())
+    {
+      g_autoptr (GHashTable) boxed = bz_distrobox_foreign_packages (BZ_BOX_ARCH, data->cancellable);
+
+      g_hash_table_iter_init (&iter, boxed);
+      while (g_hash_table_iter_next (&iter, &key, &value))
+        g_hash_table_replace (ids, bz_pacman_format_unique (BZ_PACMAN_AUR_REPO, key), g_strdup (value));
+    }
   /* (the AppImages in ~/Applications) */
   {
     g_autoptr (GPtrArray) files = list_appimages ();
@@ -3009,6 +3028,26 @@ run_pacman (TransactionData    *data,
   return run_command_lines (argv, NULL, NULL, NULL, on_line, &pr, data->cancellable, error);
 }
 
+/* pacman for the AUR's packages: the system's, or on another system the
+ * Arch container's (AUR Support in a Container: pkexec there is its sudo) */
+static gboolean
+run_aur_pacman (TransactionData    *data,
+                const char *const  *argv,
+                GPtrArray          *ops,
+                const char         *status,
+                double              base,
+                double              span,
+                GError            **error)
+{
+  Progress pr                = { data, ops, status, base, span, 0.0, 0, 0, 0 };
+  g_autoptr (GPtrArray) boxed = NULL;
+
+  if (package_manager () == PM_PACMAN)
+    return run_pacman (data, argv, ops, status, base, span, error);
+  boxed = bz_distrobox_argv (BZ_BOX_ARCH, argv);
+  return run_command_lines ((const char *const *) boxed->pdata, NULL, NULL, NULL, pacman_line, &pr, data->cancellable, error);
+}
+
 /* Runs pacman (@command, after pkexec: the package manager and its
  * arguments) through pkexec for @entries: one operation each, one command
  * for all, as pacman does them together */
@@ -3131,8 +3170,17 @@ run_makepkg (const char   *dir,
   /* (the packages in the build folder, wherever makepkg.conf puts them) */
   const char *env[]  = { "PKGDEST", dir, NULL, NULL };
   g_autoptr (GError) local_error = NULL;
+  g_autofree char *pkgdest       = g_strdup_printf ("PKGDEST=%s", dir);
+  const char *boxed_argv[]       = { "env", pkgdest, "makepkg", "--force", "--noconfirm", "--nocolor", "--noprogressbar", NULL };
+  g_autoptr (GPtrArray) boxed    = NULL;
 
-  if (!run_command_lines (argv, dir, env, log, pr != NULL ? makepkg_line : NULL, pr, cancellable, &local_error))
+  /* (another system's AUR Support: built in the Arch container, in the
+   * same folder, which the container sees as the home is shared) */
+  if (package_manager () != PM_PACMAN)
+    boxed = bz_distrobox_argv (BZ_BOX_ARCH, boxed_argv);
+
+  if (!run_command_lines (boxed != NULL ? (const char *const *) boxed->pdata : argv, dir,
+                          boxed != NULL ? NULL : env, log, pr != NULL ? makepkg_line : NULL, pr, cancellable, &local_error))
     {
       if (g_error_matches (local_error, G_IO_ERROR, G_IO_ERROR_FAILED))
         {
@@ -3296,6 +3344,12 @@ build_and_install (TransactionData               *data,
       return FALSE;
     }
 
+  /* (the Arch container, on another system: made when the review was, or
+   * now) */
+  if (package_manager () != PM_PACMAN &&
+      !bz_distrobox_ensure (BZ_BOX_ARCH, NULL, NULL, data->cancellable, error))
+    return FALSE;
+
   /* (the outline's shares: the repositories' dependencies a tenth, the
    * AUR's ones built first three tenths between them, the build itself the
    * rest but its install, the last tenth) */
@@ -3321,7 +3375,7 @@ build_and_install (TransactionData               *data,
       for (guint i = 0; repo_deps[i] != NULL; i++)
         g_ptr_array_add (argv, repo_deps[i]);
       g_ptr_array_add (argv, NULL);
-      if (!run_pacman (data, (const char *const *) argv->pdata, ops, _ ("Installing dependencies"), at, deps_w, error))
+      if (!run_aur_pacman (data, (const char *const *) argv->pdata, ops, _ ("Installing dependencies"), at, deps_w, error))
         return FALSE;
       at += deps_w;
     }
@@ -3357,7 +3411,7 @@ build_and_install (TransactionData               *data,
       for (guint j = 0; j < pkgs->len; j++)
         g_ptr_array_add (argv, g_ptr_array_index (pkgs, j));
       g_ptr_array_add (argv, NULL);
-      if (!run_pacman (data, (const char *const *) argv->pdata, ops, status, at, (aur_w / n_aur) * 0.15, error))
+      if (!run_aur_pacman (data, (const char *const *) argv->pdata, ops, status, at, (aur_w / n_aur) * 0.15, error))
         return FALSE;
       at += (aur_w / n_aur) * 0.15;
     }
@@ -3385,8 +3439,15 @@ build_and_install (TransactionData               *data,
     const char *argv[]       = { "pkexec", "pacman", "-U", "--noconfirm", package, NULL };
     const char *argv_replace[] = { "pkexec", "pacman", "-U", "--noconfirm", "--ask", "4", package, NULL };
 
-    return run_pacman (data, replacing ? argv_replace : argv, ops, _ ("Installing"), at, 1.0 - at, error);
+    if (!run_aur_pacman (data, replacing ? argv_replace : argv, ops, _ ("Installing"), at, 1.0 - at, error))
+      return FALSE;
   }
+  /* (in the Arch container: its apps put in the menu) */
+  if (package_manager () != PM_PACMAN)
+    {
+      g_autoptr (GPtrArray) menus = bz_distrobox_export_apps (BZ_BOX_ARCH, bz_pacman_entry_get_name (entry), NULL);
+    }
+  return TRUE;
 }
 
 /* Builds and installs @entries, reviewed beforehand; done_kind says
@@ -3417,7 +3478,8 @@ run_aur_builds (TransactionData           *data,
 
       send_op (data, op, 1.0, NULL);
       {
-        g_autoptr (GHashTable) local            = read_local_packages (FALSE, NULL, NULL);
+        /* (the Arch container's, on another system) */
+        g_autoptr (GHashTable) local            = read_local_packages (package_manager () != PM_PACMAN, NULL, NULL);
         g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
         const char *version = local != NULL ? g_hash_table_lookup (local, bz_pacman_entry_get_name (entry)) : NULL;
 
@@ -3425,6 +3487,64 @@ run_aur_builds (TransactionData           *data,
         bz_backend_notification_set_unique_id (notif, bz_entry_get_unique_id (BZ_ENTRY (entry)));
         if (version != NULL)
           bz_backend_notification_set_version (notif, version);
+        send_notif_all (data->self, notif);
+      }
+    }
+}
+
+/* Removes the AUR's packages from the Arch container (another system's AUR
+ * Support in a Container): their apps out of the menu first, then pacman
+ * -Rs there, all at once */
+static void
+remove_box_aur (TransactionData *data,
+                GPtrArray       *entries,
+                GHashTable      *errored)
+{
+  g_autoptr (GPtrArray) argv     = NULL;
+  g_autoptr (GPtrArray) ops      = NULL;
+  g_autoptr (GError) local_error = NULL;
+  gboolean ok                    = FALSE;
+
+  if (entries == NULL || entries->len == 0)
+    return;
+  argv = g_ptr_array_new ();
+  ops  = g_ptr_array_new_with_free_func (g_object_unref);
+  for (const char *const *a = (const char *const[]) { "pkexec", "pacman", "-Rs", "--noconfirm", NULL }; *a != NULL; a++)
+    g_ptr_array_add (argv, (gpointer) *a);
+  for (guint i = 0; i < entries->len; i++)
+    {
+      BzPacmanEntry *entry                          = g_ptr_array_index (entries, i);
+      g_autoptr (BzBackendTransactionOpPayload) op = bz_backend_transaction_op_payload_new ();
+
+      bz_backend_transaction_op_payload_set_entry (op, BZ_ENTRY (entry));
+      bz_backend_transaction_op_payload_set_name (op, bz_pacman_entry_get_name (entry));
+      send_op (data, op, 0.0, NULL);
+      send_op (data, op, 0.0, _ ("Removing"));
+      g_ptr_array_add (ops, g_object_ref (op));
+      bz_distrobox_unexport_apps (BZ_BOX_ARCH, bz_pacman_entry_get_name (entry));
+      g_ptr_array_add (argv, (gpointer) bz_pacman_entry_get_name (entry));
+    }
+  g_ptr_array_add (argv, NULL);
+  ok = run_aur_pacman (data, (const char *const *) argv->pdata, ops, _ ("Removing"), 0.0, 1.0, &local_error);
+
+  for (guint i = 0; i < entries->len; i++)
+    {
+      BzPacmanEntry                 *entry = g_ptr_array_index (entries, i);
+      BzBackendTransactionOpPayload *op    = g_ptr_array_index (ops, i);
+
+      if (!ok)
+        {
+          g_object_set_data_full (G_OBJECT (op), "error", g_strdup (local_error->message), g_free);
+          g_hash_table_replace (errored, g_object_ref (entry), g_error_copy (local_error));
+          send_op (data, op, 1.0, NULL);
+          continue;
+        }
+      send_op (data, op, 1.0, NULL);
+      {
+        g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+        bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE);
+        bz_backend_notification_set_unique_id (notif, bz_entry_get_unique_id (BZ_ENTRY (entry)));
         send_notif_all (data->self, notif);
       }
     }
@@ -3799,6 +3919,7 @@ transaction_fiber (TransactionData *data)
   g_autoptr (GPtrArray) removals      = NULL;
   g_autoptr (GPtrArray) appimages     = NULL;
   g_autoptr (GPtrArray) appimage_updates = NULL;
+  g_autoptr (GPtrArray) box_removals     = NULL;
   g_autoptr (GPtrArray) github_installs  = g_ptr_array_new_with_free_func (g_object_unref);
   g_autoptr (GPtrArray) github_updates   = g_ptr_array_new_with_free_func (g_object_unref);
   g_autoptr (GPtrArray) github_removals  = g_ptr_array_new_with_free_func (g_object_unref);
@@ -3874,12 +3995,16 @@ transaction_fiber (TransactionData *data)
   }
   removals = g_ptr_array_new_with_free_func (g_object_unref);
   appimages = g_ptr_array_new_with_free_func (g_object_unref);
+  box_removals = g_ptr_array_new_with_free_func (g_object_unref);
   for (guint i = 0; data->removals != NULL && i < data->removals->len; i++)
     {
       BzPacmanEntry *entry = g_ptr_array_index (data->removals, i);
 
+      /* (another system's AUR packages: the Arch container's) */
       g_ptr_array_add (bz_pacman_entry_is_appimage (entry)  ? appimages
                        : bz_pacman_entry_is_github (entry) ? github_removals
+                       : (bz_pacman_entry_is_aur (entry) && !bz_pacman_entry_is_local (entry) &&
+                          package_manager () != PM_PACMAN)  ? box_removals
                                                            : removals,
                        g_object_ref (entry));
     }
@@ -3890,6 +4015,7 @@ transaction_fiber (TransactionData *data)
   /* (after the system's, so they build against its new libraries) */
   run_aur_builds (data, aur_updates, BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE, errored);
   run_operation (data, removals, remove_cmd, BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE, _ ("Removing"), errored);
+  remove_box_aur (data, box_removals, errored);
   remove_appimages (data, appimages, errored);
   update_appimages (data, appimage_updates, errored);
   run_github (data, github_installs, github_updates, github_removals, errored);
@@ -4314,7 +4440,7 @@ bz_pacman_instance_is_available (void)
 gboolean
 bz_pacman_instance_has_aur (void)
 {
-  return package_manager () == PM_PACMAN;
+  return package_manager () == PM_PACMAN || bz_distrobox_aur_wanted ();
 }
 
 const char *

@@ -98,6 +98,12 @@ template $BzPreferencesDialog: Adw.PreferencesDialog {
         use-underline: true;
       }
 
+      Adw.SwitchRow aur_in_distrobox_switch {
+        title: _("AUR _Support");
+        subtitle: _("Build and install AUR packages in an Arch Linux container with Distrobox, their apps added to your menu");
+        use-underline: true;
+      }
+
       Adw.SwitchRow aur_apps_only_switch {
         title: _("_AUR Apps Only");
         subtitle: _("Hide AUR packages without a graphical interface, such as command-line tools and libraries");

@@ -16,6 +16,11 @@
       <summary>Show Only Flathub Content</summary>
       <description>Hide apps which do not originate from Flathub</description>
     </key>
+    <key name="aur-in-distrobox" type="b">
+      <default>false</default>
+      <summary>AUR Support in a Container</summary>
+      <description>On a system that is not Arch Linux, show the AUR's packages and build and install them in an Arch Linux container with Distrobox, their apps added to the menu</description>
+    </key>
     <key name="aur-apps-only" type="b">
       <default>true</default>
       <summary>Show Only Apps from the AUR</summary>

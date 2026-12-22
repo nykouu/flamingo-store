@@ -24,6 +24,7 @@
 #include <glib/gi18n.h>
 #include <libdex.h>
 
+#include "bz-distrobox.h"
 #include "bz-pacman-instance.h"
 #include "env.h"
 #include "template-callbacks.h"
@@ -80,6 +81,7 @@ struct _BzPreferencesDialog
   GtkFlowBox     *flag_buttons_box;
   AdwSwitchRow   *hide_eol_switch;
   AdwSwitchRow   *aur_apps_only_switch;
+  AdwSwitchRow   *aur_in_distrobox_switch;
   AdwSwitchRow   *prefer_flatpak_switch;
 
   GtkToggleButton *flag_buttons[G_N_ELEMENTS (bar_themes)];
@@ -212,8 +214,28 @@ bind_settings (BzPreferencesDialog *self)
   g_settings_bind (self->settings, "aur-apps-only",
                    self->aur_apps_only_switch, "active",
                    G_SETTINGS_BIND_DEFAULT);
-  /* (the AUR is Arch's alone) */
+  /* (the AUR is Arch's alone, or another system's in a container) */
   gtk_widget_set_visible (GTK_WIDGET (self->aur_apps_only_switch), bz_pacman_instance_has_aur ());
+  g_object_bind_property (self->aur_in_distrobox_switch, "active", self->aur_apps_only_switch, "visible",
+                          G_BINDING_DEFAULT);
+  /* AUR Support in a Container: another system's (Arch's own AUR needs none) */
+  g_settings_bind (self->settings, "aur-in-distrobox",
+                   self->aur_in_distrobox_switch, "active",
+                   G_SETTINGS_BIND_DEFAULT);
+  {
+    g_autofree char *pacman = g_find_program_in_path ("pacman");
+
+    gtk_widget_set_visible (GTK_WIDGET (self->aur_in_distrobox_switch),
+                            pacman == NULL && bz_pacman_instance_native_format () != NULL);
+    if (pacman != NULL)
+      gtk_widget_set_visible (GTK_WIDGET (self->aur_apps_only_switch), TRUE);
+    else if (!bz_distrobox_available ())
+      {
+        gtk_widget_set_sensitive (GTK_WIDGET (self->aur_in_distrobox_switch), FALSE);
+        adw_action_row_set_subtitle (ADW_ACTION_ROW (self->aur_in_distrobox_switch),
+                                     _ ("Needs Distrobox, and Podman or Docker: install them first"));
+      }
+  }
 
   g_settings_bind (self->settings, "hide-eol",
                    self->hide_eol_switch, "active",
@@ -402,6 +424,7 @@ bz_preferences_dialog_class_init (BzPreferencesDialogClass *klass)
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, only_flathub_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, only_verified_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, aur_apps_only_switch);
+  gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, aur_in_distrobox_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, prefer_flatpak_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, flag_buttons_box);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, hide_eol_switch);

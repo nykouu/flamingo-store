@@ -44,6 +44,10 @@ typedef enum
   /* a Windows program (.exe, .msi, or a .zip for Windows), run with Wine
    * in a container of its own: a bottle of Bottles when it is installed */
   BZ_GITHUB_KIND_WINDOWS,
+  /* another system's package (a .deb on Arch Linux, an Arch package on
+   * Fedora…), installed in a Distrobox container of that system, its apps
+   * put in the menu (bz-distrobox.c) */
+  BZ_GITHUB_KIND_BOX,
 } BzGithubKind;
 
 const char  *bz_github_kind_to_string (BzGithubKind kind);
@@ -139,6 +143,8 @@ typedef struct
   char        *bottle;
   char        *program;
   gboolean     game;
+  /* another system's package: the container it is in ("flamingo-debian"…) */
+  char        *box;
 } BzGithubApp;
 
 void bz_github_app_free (BzGithubApp *app);

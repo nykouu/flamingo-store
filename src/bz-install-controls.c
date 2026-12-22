@@ -24,6 +24,7 @@
 
 #include <bge.h>
 
+#include "bz-distrobox.h"
 #include "bz-flatpak-entry.h"
 #include "bz-github-apps.h"
 #include "bz-install-controls.h"
@@ -339,6 +340,17 @@ installed_as (BzInstallControls *self,
 
           if (app == NULL)
             return g_strdup (_ ("From GitHub"));
+          /* (another system's package: in its container) */
+          if (app->kind == BZ_GITHUB_KIND_BOX && bz_distrobox_label (bz_distrobox_from_name (app->box)) != NULL)
+            {
+              const char *system = bz_distrobox_label (bz_distrobox_from_name (app->box));
+
+              /* Translators: "Debian Package in a Container, from a File" */
+              if (bz_github_app_is_local (app))
+                return g_strdup_printf (_ ("%s Package in a Container, from a File"), system);
+              /* Translators: "Debian Package in a Container, from GitHub" */
+              return g_strdup_printf (_ ("%s Package in a Container, from GitHub"), system);
+            }
           if (bz_github_app_is_local (app))
             {
               if (app->kind == BZ_GITHUB_KIND_WINDOWS)

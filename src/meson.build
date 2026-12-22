@@ -123,6 +123,7 @@ bz_sources = files(
   'bz-aur-review.c',
   'bz-appimage-update.c',
   'bz-github-apps.c',
+  'bz-distrobox.c',
   'bz-github-install-dialog.c',
   'bz-launcher-progress.c',
   'bz-multi-backend.c',
