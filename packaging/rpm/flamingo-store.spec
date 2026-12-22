@@ -96,6 +96,7 @@ LD_LIBRARY_PATH=%{buildroot}%{_libdir} %{buildroot}%{_bindir}/flamingo-store --v
 %{_datadir}/icons/hicolor/scalable/apps/org.flamingo.Store.svg
 %{_datadir}/icons/hicolor/symbolic/apps/org.flamingo.Store-symbolic.svg
 %{_prefix}/lib/systemd/user/org.flamingo.Store.service
+%{_sysconfdir}/xdg/autostart/org.flamingo.Store.Autostart.desktop
 
 %changelog
 * Mon Dec 21 2026 nykouu <nykouu@users.noreply.github.com> - 0.9.9-1

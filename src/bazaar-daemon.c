@@ -40,6 +40,7 @@
 #define ACTIVATE_TIMEOUT_US 2000000
 
 #define UPDATE_CHECK_INTERVAL_USEC (60ULL * 60ULL * 1000000ULL) /* 1 hour */
+#define FIRST_CHECK_USEC           (2ULL * 60ULL * 1000000ULL)  /* the first, 2 minutes after it starts (the session's start) */
 #define IDLE_EXIT_TIMEOUT_USEC     (5ULL * 1000000ULL)
 
 #define _cleanup_(x) __attribute__ ((cleanup (x)))
@@ -208,18 +209,30 @@ main (int argc, char *argv[])
 static int
 auto_update_enabled (void)
 {
-  FILE *fp      = NULL;
-  char  buf[8]  = { 0 };
-  int   enabled = 0;
+#ifdef APPLICATION_ID
+  const char *schema = APPLICATION_ID;
+#else
+  const char *schema = "org.flamingo.Store";
+#endif
+  /* (it stays to look for updates while either is on: the Flatpaks'
+   * automatic updates, or being told of updates, Flamingo Store's) */
+  const char *keys[] = { "auto-update", "auto-update-notifications" };
+  int         enabled = 0;
 
-  fp = popen ("gsettings get org.flamingo.Store auto-update", "r");
-  if (fp == NULL)
-    return 0;
+  for (size_t i = 0; i < sizeof (keys) / sizeof (keys[0]) && !enabled; i++)
+    {
+      char  cmd[160] = { 0 };
+      char  buf[8]   = { 0 };
+      FILE *fp       = NULL;
 
-  if (fgets (buf, sizeof (buf), fp) != NULL)
-    enabled = (strncmp (buf, "true", 4) == 0);
-
-  pclose (fp);
+      snprintf (cmd, sizeof (cmd), "gsettings get %s %s", schema, keys[i]);
+      fp = popen (cmd, "r");
+      if (fp == NULL)
+        continue;
+      if (fgets (buf, sizeof (buf), fp) != NULL)
+        enabled = (strncmp (buf, "true", 4) == 0);
+      pclose (fp);
+    }
 
   return enabled;
 }
@@ -264,7 +277,7 @@ on_idle_timeout (sd_event_source *s,
 
   if (auto_update_enabled ())
     {
-      log_msg ("Idle, but auto update is on so staying alive");
+      log_msg ("Idle, but looking for updates in the background: staying");
       return 0;
     }
 
@@ -572,9 +585,14 @@ schedule_next_update_check (void)
   if (r < 0)
     return r;
 
-  r = sd_event_add_time (event, &update_timer_source, CLOCK_BOOTTIME,
-                         now + UPDATE_CHECK_INTERVAL_USEC, 0,
-                         on_update_timer, NULL);
+  {
+    static int first = 1;
+
+    r = sd_event_add_time (event, &update_timer_source, CLOCK_BOOTTIME,
+                           now + (first ? FIRST_CHECK_USEC : UPDATE_CHECK_INTERVAL_USEC), 0,
+                           on_update_timer, NULL);
+    first = 0;
+  }
   if (r < 0)
     log_msg ("failed to schedule update: %s", strerror (-r));
 

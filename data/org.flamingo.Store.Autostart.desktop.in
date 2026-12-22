@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Flamingo Store
+Comment=Looks for updates in the background
+Exec=@bindir@/flamingo-store-daemon --no-window
+Icon=org.flamingo.Store
+Terminal=false
+Type=Application
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=20
+X-KDE-autostart-phase=2

@@ -27,6 +27,12 @@
 #include <glib.h>
 #include <glib/gi18n.h>
 
+#include <libdex.h>
+
+#include "bz-backend.h"
+#include "env.h"
+#include "bz-flatpak-instance.h"
+#include "bz-multi-backend.h"
 #include "update-worker.h"
 
 #define DAILY_WINDOW_START_HOUR    6
@@ -53,6 +59,7 @@ static void     send_portal_notification (const char *id,
                                           const char *title,
                                           const char *body);
 static void     send_update_notification (GHashTable *titles);
+static void     notify_available_updates (GSettings *settings);
 
 int
 run_update_worker (int   argc,
@@ -70,6 +77,12 @@ run_update_worker (int   argc,
   settings                  = g_settings_new (APPLICATION_ID);
   auto_update               = g_settings_get_boolean (settings, "auto-update");
   auto_update_notifications = g_settings_get_boolean (settings, "auto-update-notifications");
+
+  /* (every hour the service runs this: what has an update, of every kind
+   * the Store installs, told when there is something new; the Flatpaks'
+   * own automatic updates below, once a day) */
+  if (!network_is_restricted () && auto_update_notifications)
+    notify_available_updates (settings);
 
   if (!auto_update)
     {
@@ -462,4 +475,82 @@ send_update_notification (GHashTable *titles)
                             (const char *) g_ptr_array_index (updated, 2));
 
   send_portal_notification ("bazaar-update", summary, body->str);
+}
+
+/* Updates available (Flamingo Store): what every backend says has one
+ * (Flatpak, the system's packages, the AUR, AppImages, apps from GitHub), as
+ * the Updates page lists them, told in a notification when one is there
+ * that was not told before (the ones told are kept in the cache folder, so
+ * the hourly check does not say the same again) */
+typedef struct
+{
+  GMainLoop *loop;
+  GPtrArray *ids;
+} AvailableData;
+
+static DexFuture *
+available_fiber (AvailableData *data)
+{
+  g_autoptr (GError) local_error        = NULL;
+  g_autoptr (BzFlatpakInstance) flatpak = NULL;
+  g_autoptr (BzMultiBackend) backend    = NULL;
+
+  flatpak = dex_await_object (bz_flatpak_instance_new (), &local_error);
+  if (flatpak != NULL)
+    {
+      backend   = bz_multi_backend_new (flatpak);
+      data->ids = dex_await_boxed (bz_backend_retrieve_update_ids (BZ_BACKEND (backend), NULL), &local_error);
+    }
+  if (data->ids == NULL && local_error != NULL)
+    g_warning ("Could not look for updates: %s", local_error->message);
+  g_main_loop_quit (data->loop);
+  return dex_future_new_true ();
+}
+
+static void
+notify_available_updates (GSettings *settings)
+{
+  g_autoptr (GMainLoop) loop    = g_main_loop_new (NULL, FALSE);
+  AvailableData data            = { loop, NULL };
+  g_autoptr (DexFuture) future  = NULL;
+  g_autofree char *path         = g_build_filename (g_get_user_cache_dir (), APPLICATION_ID, "updates-told", NULL);
+  g_autofree char *dir          = g_path_get_dirname (path);
+  g_autofree char *old          = NULL;
+  g_autoptr (GHashTable) told   = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  g_autoptr (GString) now       = g_string_new (NULL);
+  g_autofree char *summary      = NULL;
+  guint            n_new        = 0;
+
+  future = dex_scheduler_spawn (dex_scheduler_get_default (), bz_get_dex_stack_size (),
+                                (DexFiberFunc) available_fiber, &data, NULL);
+  g_main_loop_run (loop);
+  if (data.ids == NULL)
+    return;
+
+  if (g_file_get_contents (path, &old, NULL, NULL))
+    {
+      g_auto (GStrv) lines = g_strsplit (old, "\n", -1);
+
+      for (guint i = 0; lines[i] != NULL; i++)
+        if (*lines[i] != '\0')
+          g_hash_table_add (told, g_strdup (lines[i]));
+    }
+  for (guint i = 0; i < data.ids->len; i++)
+    {
+      const char *id = g_ptr_array_index (data.ids, i);
+
+      g_string_append_printf (now, "%s\n", id);
+      if (!g_hash_table_contains (told, id))
+        n_new++;
+    }
+  /* (kept as the updates there are now: one installed since is forgotten,
+   * and told again when it has another) */
+  g_mkdir_with_parents (dir, 0755);
+  g_file_set_contents (path, now->str, now->len, NULL);
+  g_ptr_array_unref (data.ids);
+
+  if (n_new == 0)
+    return;
+  summary = g_strdup_printf (ngettext ("%u Update Available", "%u Updates Available", n_new), n_new);
+  send_portal_notification ("flamingo-updates-available", summary, _ ("Open Flamingo Store to install them"));
 }

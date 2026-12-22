@@ -36,6 +36,14 @@ test('Validate schema file',
 
 service_conf = configuration_data()
 service_conf.set('bindir', get_option('prefix') / get_option('bindir'))
+# (the service started with the session, so updates are looked for in the
+# background: Flamingo Store)
+configure_file(
+  input: 'org.flamingo.Store.Autostart.desktop.in',
+  output: 'org.flamingo.Store.Autostart.desktop',
+  configuration: service_conf,
+  install_dir: get_option('sysconfdir') / 'xdg' / 'autostart'
+)
 configure_file(
   input: 'org.flamingo.Store.service.in',
   output: 'org.flamingo.Store.service',
