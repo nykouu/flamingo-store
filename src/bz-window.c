@@ -485,10 +485,20 @@ drop_accept_cb (BzWindow      *self,
                 GdkDrop       *drop,
                 GtkDropTarget *target)
 {
-  AdwDialog *dialog = adw_application_window_get_visible_dialog (ADW_APPLICATION_WINDOW (self));
+  AdwDialog       *dialog  = adw_application_window_get_visible_dialog (ADW_APPLICATION_WINDOW (self));
+  GdkContentFormats *formats = gdk_drop_get_formats (drop);
+  g_autofree char *offered = gdk_content_formats_to_string (formats);
+  gboolean         takes   = gdk_content_formats_contain_gtype (formats, GDK_TYPE_FILE_LIST) ||
+                             gdk_content_formats_contain_gtype (formats, G_TYPE_FILE) ||
+                             gdk_content_formats_contain_mime_type (formats, "text/uri-list") ||
+                             gdk_content_formats_contain_mime_type (formats, "application/vnd.portal.filetransfer") ||
+                             gdk_content_formats_contain_gtype (formats, G_TYPE_STRING) ||
+                             gdk_content_formats_contain_mime_type (formats, "text/plain;charset=utf-8") ||
+                             gdk_content_formats_contain_mime_type (formats, "text/plain");
 
+  g_debug ("a drag over the window offers %s", offered);
   /* (onto the Install dialog too: it takes what is dropped) */
-  return !bz_state_info_get_busy (self->state) &&
+  return takes && !bz_state_info_get_busy (self->state) &&
          self->screenshot_page == NULL &&
          (dialog == NULL || BZ_IS_GITHUB_INSTALL_DIALOG (dialog));
 }
@@ -554,12 +564,24 @@ drop_cb (BzWindow      *self,
       else
         return FALSE;
     }
+  else if (G_VALUE_HOLDS (value, GDK_TYPE_FILE_LIST))
+    {
+      GSList *files = gdk_file_list_get_files (g_value_get_boxed (value));
+
+      if (files != NULL)
+        file = g_object_ref (G_FILE (files->data));
+      g_slist_free (files);
+      if (file == NULL)
+        return FALSE;
+    }
   else
     file = g_object_ref (G_FILE (g_value_get_object (value)));
 
   uri   = g_file_get_uri (file);
   name  = g_file_get_basename (file);
   lower = name != NULL ? g_ascii_strdown (name, -1) : g_strdup ("");
+  g_debug ("dropped on the window: %s (Install Local's kind: %d)", uri,
+           bz_github_classify (name, bz_pacman_instance_native_format (), NULL));
   if (!g_str_has_suffix (lower, ".flatpakref") && !g_str_has_suffix (lower, ".flatpakrepo") &&
       !g_str_has_suffix (lower, ".flatpak") && !g_str_has_suffix (lower, ".metainfo.xml") &&
       !g_str_has_suffix (lower, ".appdata.xml") &&
@@ -1076,7 +1098,8 @@ bz_window_init (BzWindow *self)
                             self);
   gtk_widget_add_controller (GTK_WIDGET (self), self->key_controller);
   /* (files, and links: a repository's address dragged from a browser) */
-  gtk_drop_target_set_gtypes (self->drop_target, (GType[]) { G_TYPE_FILE, G_TYPE_STRING }, 2);
+  /* (a file manager's list of files too, taken as it is) */
+  gtk_drop_target_set_gtypes (self->drop_target, (GType[]) { GDK_TYPE_FILE_LIST, G_TYPE_FILE, G_TYPE_STRING }, 3);
 }
 
 static void

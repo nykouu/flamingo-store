@@ -30,6 +30,7 @@
 #include "config.h"
 
 #include <glib/gi18n.h>
+#include <string.h>
 
 #include "bz-github-apps.h"
 #include "bz-github-install-dialog.h"
@@ -572,6 +573,57 @@ make_wine_page (BzGithubInstallDialog *self)
   return g_object_ref_sink (adw_navigation_page_new (view, _ ("Windows Application")));
 }
 
+/* What is dropped on the dialog itself: a file opens as Install Local's,
+ * a repository's address is looked up. (The window's own drop target did
+ * not hear what was dropped on an open dialog: the owner's report,
+ * 2026-12-23.) In the capture phase, before the address row's text field
+ * takes a dropped file's address as text. */
+static gboolean
+dialog_drop_cb (GtkDropTarget         *target,
+                const GValue          *value,
+                double                 x,
+                double                 y,
+                BzGithubInstallDialog *self)
+{
+  g_autoptr (GFile) file = NULL;
+
+  if (G_VALUE_HOLDS (value, GDK_TYPE_FILE_LIST))
+    {
+      GSList *files = gdk_file_list_get_files (g_value_get_boxed (value));
+
+      if (files != NULL)
+        file = g_object_ref (G_FILE (files->data));
+      g_slist_free (files);
+    }
+  else if (G_VALUE_HOLDS (value, G_TYPE_FILE))
+    file = g_object_ref (G_FILE (g_value_get_object (value)));
+  else if (G_VALUE_HOLDS_STRING (value))
+    {
+      g_autofree char *text  = g_strstrip (g_strdup (g_value_get_string (value)));
+      g_autofree char *owner = NULL;
+      g_autofree char *repo  = NULL;
+      char            *nl    = strchr (text, '\n');
+
+      if (nl != NULL)
+        *nl = '\0';
+      g_strstrip (text);
+      if (g_str_has_prefix (text, "file://"))
+        file = g_file_new_for_uri (text);
+      else if (bz_github_parse_repo (text, &owner, &repo))
+        {
+          g_autofree char *address = g_strdup_printf ("github.com/%s/%s", owner, repo);
+
+          bz_github_install_dialog_look_up (self, address);
+          return TRUE;
+        }
+    }
+  g_debug ("a drop on the Install dialog: %s", file != NULL ? "a file" : "nothing it takes");
+  if (file == NULL)
+    return FALSE;
+  open_local (self, file);
+  return TRUE;
+}
+
 /* ------------------------------------------------------------------ */
 
 static void
@@ -586,6 +638,14 @@ bz_github_install_dialog_init (BzGithubInstallDialog *self)
   GtkWidget           *box      = gtk_box_new (GTK_ORIENTATION_VERTICAL, 12);
 
   self->cancellable = g_cancellable_new ();
+  {
+    GtkDropTarget *drop = gtk_drop_target_new (G_TYPE_INVALID, GDK_ACTION_COPY);
+
+    gtk_drop_target_set_gtypes (drop, (GType[]) { GDK_TYPE_FILE_LIST, G_TYPE_FILE, G_TYPE_STRING }, 3);
+    gtk_event_controller_set_propagation_phase (GTK_EVENT_CONTROLLER (drop), GTK_PHASE_CAPTURE);
+    g_signal_connect (drop, "drop", G_CALLBACK (dialog_drop_cb), self);
+    gtk_widget_add_controller (GTK_WIDGET (self), GTK_EVENT_CONTROLLER (drop));
+  }
   adw_dialog_set_title (ADW_DIALOG (self), _ ("Install"));
   adw_dialog_set_content_width (ADW_DIALOG (self), 520);
   adw_dialog_set_content_height (ADW_DIALOG (self), 600);
