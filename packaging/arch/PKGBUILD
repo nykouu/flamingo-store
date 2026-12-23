@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Maintainer: nykouu <nykouu@users.noreply.github.com>
 pkgname=flamingo-store
-pkgver=0.9.9
+pkgver=0.9.10
 pkgrel=1
 pkgdesc="The app store of the Flamingo desktop: Flatpak, pacman and the AUR (a fork of Bazaar)"
 arch=('x86_64' 'aarch64')

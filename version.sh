@@ -2,7 +2,7 @@
 
 INSTR="$1"
 
-VERSION=0.9.9
+VERSION=0.9.10
 # 9: a package the Store installed from GitHub or a file not listed twice; 8: packages installed from a file listed; Flatpaks no catalogue describes named by their menu entry (Flamingo Store 0.9.9); 7: listings say whether they have a thumbnail; 6: AUR builds of another forge project no longer joined by name (darkly), titles spelled as described; 5: listings named as the Flatpak's (no .desktop; the distribution's other names joined to it); 4: AUR builds matched to apps by name, provides and address; 3: the AUR's -bin, -git… builds share one listing (Flamingo Store)
 CACHE_VERSION=9
 

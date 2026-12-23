@@ -72,6 +72,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.9.10" date="2026-12-23">
+      <url type="details">https://github.com/nykouu/flamingo-store/releases/tag/v0.9.10</url>
+      <description translate="no">
+        <p>Updates looked for in the background, Distrobox for the AUR and other systems' packages, a package installed from GitHub or a file listed once</p>
+      </description>
+    </release>
     <release version="0.9.9" date="2026-12-21">
       <url type="details">https://github.com/nykouu/flamingo-store/releases/tag/v0.9.9</url>
       <description translate="no">
