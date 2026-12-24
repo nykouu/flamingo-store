@@ -2139,6 +2139,105 @@ add_local_entries (GPtrArray  *entries,
     }
 }
 
+/* Whether pacman recorded @name @version as installed for itself (not as
+ * another package's dependency): its local database's %REASON% */
+static gboolean
+explicitly_installed (const char *name,
+                      const char *version)
+{
+  g_autofree char *path     = g_strdup_printf ("/var/lib/pacman/local/%s-%s/desc", name, version);
+  g_autofree char *contents = NULL;
+  const char      *reason   = NULL;
+
+  if (!g_file_get_contents (path, &contents, NULL, NULL))
+    return FALSE;
+  reason = strstr (contents, "%REASON%\n");
+  /* (no %REASON%: explicitly; 1: a dependency) */
+  return reason == NULL || reason[strlen ("%REASON%\n")] != '1';
+}
+
+/* The installed packages of a repository no AppStream catalogue knows (a
+ * vendor's own repository, as SignalRGB's in pacman.conf, 2026-12-24):
+ * those installed for themselves that put an app in the menu (a .desktop
+ * file in usr/share/applications that is shown), listed for the Library
+ * by it, its name and comment, as their repository's, so updating and
+ * removing them work as for any other */
+static void
+add_repo_app_entries (GPtrArray  *entries,
+                      GHashTable *sync,
+                      GHashTable *local)
+{
+  g_autoptr (GHashTable) listed = g_hash_table_new (g_str_hash, g_str_equal);
+  GHashTableIter iter;
+  gpointer       key   = NULL;
+  gpointer       value = NULL;
+
+  if (package_manager () != PM_PACMAN)
+    return;
+  for (guint i = 0; i < entries->len; i++)
+    g_hash_table_add (listed, (gpointer) bz_pacman_entry_get_name (BZ_PACMAN_ENTRY (g_ptr_array_index (entries, i))));
+
+  g_hash_table_iter_init (&iter, local);
+  while (g_hash_table_iter_next (&iter, &key, &value))
+    {
+      const char  *name            = key;
+      const char  *version         = value;
+      SyncPackage *pkg             = g_hash_table_lookup (sync, name);
+      g_autoptr (GPtrArray) files  = NULL;
+      g_autofree char *wanted      = NULL;
+
+      if (pkg == NULL || g_hash_table_contains (listed, name) || !explicitly_installed (name, version))
+        continue;
+      files  = installed_files (name, version);
+      wanted = squash (name);
+      /* (the .desktop file named after the package, else the first one
+       * shown: DaVinci Resolve's, not its Control Panels Setup) */
+      for (guint k = 0; files != NULL && k < 2 * files->len; k++)
+        {
+          guint            pass       = k / files->len;
+          const char      *file       = g_ptr_array_index (files, k % files->len);
+          g_autofree char *flat       = NULL;
+          g_autofree char *path       = NULL;
+          g_autofree char *base       = NULL;
+          g_autofree char *title      = NULL;
+          g_autofree char *comment    = NULL;
+          g_autoptr (GKeyFile) keys   = g_key_file_new ();
+          BzEntry         *entry      = NULL;
+
+          if (!g_str_has_prefix (file, "usr/share/applications/") || !g_str_has_suffix (file, ".desktop") ||
+              strchr (file + strlen ("usr/share/applications/"), '/') != NULL)
+            continue;
+          base = g_path_get_basename (file);
+          base[strlen (base) - strlen (".desktop")] = '\0';
+          flat = squash (strrchr (base, '.') != NULL ? strrchr (base, '.') + 1 : base);
+          if (pass == 0 && strstr (wanted, flat) == NULL && strstr (flat, wanted) == NULL)
+            continue;
+          path = g_strconcat ("/", file, NULL);
+          if (!g_key_file_load_from_file (keys, path, G_KEY_FILE_NONE, NULL) ||
+              g_key_file_get_boolean (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NO_DISPLAY, NULL) ||
+              g_key_file_get_boolean (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_HIDDEN, NULL))
+            continue;
+          {
+            g_autofree char *type = g_key_file_get_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_TYPE, NULL);
+
+            if (g_strcmp0 (type, G_KEY_FILE_DESKTOP_TYPE_APPLICATION) != 0)
+              continue;
+          }
+          title   = g_key_file_get_locale_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NAME, NULL, NULL);
+          comment = g_key_file_get_locale_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_COMMENT, NULL, NULL);
+          entry   = make_entry (pkg->repo, name, NULL, pkg->version, NULL, comment, NULL);
+          if (entry == NULL)
+            continue;
+          g_object_set (entry, "id", base, NULL);
+          if (title != NULL && *title != '\0')
+            g_object_set (entry, "title", title, NULL);
+          bz_pacman_entry_set_gui (BZ_PACMAN_ENTRY (entry), TRUE);
+          g_ptr_array_add (entries, entry);
+          break;
+        }
+    }
+}
+
 static DexFuture *
 retrieve_entries_fiber (TaskData *data)
 {
@@ -2369,6 +2468,7 @@ retrieve_entries_fiber (TaskData *data)
     }
 
   add_local_entries (entries, foreign, sync);
+  add_repo_app_entries (entries, sync, local);
   add_appimage_entries (entries);
   add_github_entries (entries);
   g_debug ("%u entries of pacman's repositories, the AUR and ~/Applications", entries->len);
