@@ -2,6 +2,7 @@
 # Please keep this file sorted alphabetically.
 data/org.flamingo.Store.desktop.in
 data/org.flamingo.Store.metainfo.xml.in
+src/bazaar-daemon.c
 src/bz-addon-tile.blp
 src/bz-addon-tile.c
 src/bz-addons-dialog.blp
@@ -15,9 +16,9 @@ src/bz-app-size-dialog.blp
 src/bz-app-size-dialog.c
 src/bz-app-tile.blp
 src/bz-app-tile.c
+src/bz-appimage-update.c
 src/bz-application-map-factory.c
 src/bz-application.c
-src/bz-aur-review.c
 src/bz-apps-page.blp
 src/bz-apps-page.c
 src/bz-appstream-parser.c
@@ -27,6 +28,7 @@ src/bz-article-tile.c
 src/bz-article.blp
 src/bz-article.c
 src/bz-async-texture.c
+src/bz-aur-review.c
 src/bz-backend.c
 src/bz-banner-view.blp
 src/bz-banner-view.c
@@ -42,6 +44,7 @@ src/bz-decorated-screenshot.blp
 src/bz-decorated-screenshot.c
 src/bz-developer-badge.blp
 src/bz-developer-badge.c
+src/bz-distrobox.c
 src/bz-download-worker.c
 src/bz-dynamic-list-view.c
 src/bz-entry-cache-manager.c
@@ -73,6 +76,8 @@ src/bz-flatpak-entry.c
 src/bz-flatpak-instance.c
 src/bz-full-view.blp
 src/bz-full-view.c
+src/bz-github-apps.c
+src/bz-github-install-dialog.c
 src/bz-group-tile-css-watcher.c
 src/bz-hardware-support-dialog.blp
 src/bz-hardware-support-dialog.c
@@ -91,7 +96,10 @@ src/bz-license-dialog.h
 src/bz-login-page.blp
 src/bz-login-page.c
 src/bz-login-page.h
+src/bz-metainfo-preview-page.blp
 src/bz-metainfo-preview.c
+src/bz-pacman-entry.c
+src/bz-pacman-instance.c
 src/bz-preferences-dialog.blp
 src/bz-preferences-dialog.c
 src/bz-progress-bar.blp

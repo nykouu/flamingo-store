@@ -10,8 +10,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: bazaar\n"
-"Report-Msgid-Bugs-To: https://github.com/bazaar-org/bazaar/issues\n"
-"POT-Creation-Date: 2026-08-15 06:41+0000\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-25 16:26-0600\n"
 "PO-Revision-Date: 2026-08-16 17:18+0200\n"
 "Last-Translator: Manuel Lukas Rottschäfer <rottscha@pm.me>\n"
 "Language-Team: German\n"
@@ -21,85 +21,6 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 "X-Generator: Gtranslator 50.0\n"
-
-#: data/org.flamingo.Store.desktop.in:2
-#: data/org.flamingo.Store.metainfo.xml.in:7 src/bz-window.blp:47
-#: src/bz-window.blp:203 src/bz-window.c:391 src/bz-window.c:392
-msgid "Bazaar"
-msgstr "Bazaar"
-
-#: data/org.flamingo.Store.desktop.in:3
-msgid "App Store"
-msgstr "App-Marktplatz"
-
-#: data/org.flamingo.Store.desktop.in:4
-msgid "Add, remove or update flatpak software on this computer"
-msgstr "Hinzufügen, Entfernen oder Aktualisieren von Apps auf diesem Computer"
-
-#: data/org.flamingo.Store.desktop.in:10
-#, fuzzy
-msgid "System;Package;Manager;Discover;Flatpak;Software;App;Store;"
-msgstr "GTK;System;Paketverwaltung;Discover;Flatpak;Software;Store;"
-
-#: data/org.flamingo.Store.desktop.in:17
-msgid "New Window"
-msgstr "Neues Fenster"
-
-#: data/org.flamingo.Store.metainfo.xml.in:8
-msgid "Discover and install apps"
-msgstr "Apps entdecken und verwalten"
-
-#: data/org.flamingo.Store.metainfo.xml.in:10
-msgid ""
-"A fast and modern app store for Linux with a focus on discovering and "
-"installing Flatpak apps and add-ons, particularly from Flathub."
-msgstr ""
-"Ein schneller und moderner App-Store für Linux mit Schwerpunkt auf dem "
-"Entdecken und der Installation von Flatpak-Apps und -Erweiterungen, "
-"insbesondere von Flathub."
-
-#: data/org.flamingo.Store.metainfo.xml.in:15
-msgid "Queue multiple installs and keep browsing"
-msgstr ""
-"Mehrere Installationen in die Warteschlange setzen und weiter nach Apps "
-"stöbern"
-
-#: data/org.flamingo.Store.metainfo.xml.in:16
-msgid "Easily view app permissions"
-msgstr "App-Berechtigungen übersichtlich einsehen"
-
-#: data/org.flamingo.Store.metainfo.xml.in:17
-msgid "Sign in to Flathub to view and manage your favorites"
-msgstr ""
-"Melden Sie sich bei Flathub an, um Ihre Favoriten zu sehen und zu verwalten"
-
-#: data/org.flamingo.Store.metainfo.xml.in:18
-msgid "Search apps directly from GNOME Shell"
-msgstr ""
-
-#: data/org.flamingo.Store.metainfo.xml.in:30 src/bz-application.c:723
-msgid "The Bazaar Contributors"
-msgstr "Die Bazaar Mitwirkenden"
-
-#: data/org.flamingo.Store.metainfo.xml.in:55
-msgid "The home page displaying Flathub apps"
-msgstr "Die Startseite mit den Flathub-Apps"
-
-#: data/org.flamingo.Store.metainfo.xml.in:59
-msgid "App page for Exhibit"
-msgstr ""
-
-#: data/org.flamingo.Store.metainfo.xml.in:63
-msgid "Library page"
-msgstr "Bibliotheksseite"
-
-#: data/org.flamingo.Store.metainfo.xml.in:67
-msgid "Search page"
-msgstr "Suchseite"
-
-#: data/org.flamingo.Store.metainfo.xml.in:71
-msgid "Category page"
-msgstr "Kategorienseite"
 
 #: src/bz-addon-tile.blp:64 src/bz-installed-tile.blp:55
 #: src/bz-rich-app-tile.blp:142
@@ -113,7 +34,7 @@ msgstr "Deinstallieren"
 
 #: src/bz-addon-tile.c:170 src/bz-bundle-install-dialog.blp:148
 #: src/bz-bundle-install-dialog.blp:162 src/bz-favorites-tile.c:157
-#: src/bz-install-controls.wdgt:29
+#: src/bz-install-controls.c:238 src/bz-install-controls.c:244
 msgctxt "Install Controls"
 msgid "Install"
 msgstr "Installieren"
@@ -136,8 +57,8 @@ msgid ""
 "Your current filter preferences are hiding all known add-ons. Try adjusting "
 "them."
 msgstr ""
-"Ihre aktuellen Filtereinstellungen blenden alle bekannten Erweiterungen aus. "
-"Versuche Sie, sie anzupassen."
+"Ihre aktuellen Filtereinstellungen blenden alle bekannten Erweiterungen aus."
+" Versuche Sie, sie anzupassen."
 
 #: src/bz-addons-dialog.blp:89
 msgid "Add-on Page"
@@ -148,9 +69,8 @@ msgid "Downloads/Month"
 msgstr "Downloads/Monat"
 
 #: src/bz-addons-dialog.blp:232 src/bz-full-view.blp:444
-#, fuzzy
 msgid "Stopped Receiving Core Updates"
-msgstr "Erhält keine Wartungs-Updates mehr"
+msgstr "Erhält keine Core-Aktualisierungen mehr"
 
 #: src/bz-addons-dialog.blp:246
 msgid ""
@@ -165,11 +85,12 @@ msgstr ""
 msgid "Add-on for %s"
 msgstr "Erweiterung für %s"
 
-#: src/bz-addons-dialog.c:360 src/bz-full-view.c:590
+#: src/bz-addons-dialog.c:360 src/bz-full-view.c:592
 msgid "Show Less"
 msgstr "Weniger anzeigen"
 
-#: src/bz-addons-dialog.c:360 src/bz-full-view.c:590 src/bz-section-view.blp:72
+#: src/bz-addons-dialog.c:360 src/bz-full-view.c:592
+#: src/bz-section-view.blp:72
 msgid "Show More"
 msgstr "Mehr anzeigen"
 
@@ -183,195 +104,157 @@ msgstr "Downloadstatistiken"
 msgid "Age Rating"
 msgstr "Alterseinstufung"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:88
 msgid "Cartoon Violence"
 msgstr "Cartoon-Gewalt"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:90
 msgid "No information regarding cartoon violence"
 msgstr "Keine Informationen über Cartoon-Gewalt"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:94
 msgid "Fantasy Violence"
 msgstr "Fantasie-Gewalt"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:96
 msgid "No information regarding fantasy violence"
 msgstr "Keine Informationen über Fantasie-Gewalt"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:100
 msgid "Realistic Violence"
 msgstr "Realistische Gewalt"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:102
 msgid "No information regarding realistic violence"
 msgstr "Keine Informationen über realistische Gewaltdarstellung"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:106
 msgid "Violence Depicting Bloodshed"
 msgstr "Darstellung von Blutvergießen"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:108
 msgid "No information regarding bloodshed"
 msgstr "Keine Informationen über Blutvergießen"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:112
 msgid "Sexual Violence"
 msgstr "Sexuelle Gewalt"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:114
 msgid "No information regarding sexual violence"
 msgstr "Keine Informationen über Sexuelle Gewalt"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:118
 msgid "Alcohol"
 msgstr "Alkohol"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:120
 msgid "No information regarding references to alcohol"
 msgstr "Keine Informationen über Alkohol"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:124
 msgid "Narcotics"
 msgstr "Betäubungsmittel"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:126
 msgid "No information regarding references to illicit drugs"
 msgstr "Keine Informationen über unerlaubten Drogen/Medikamente"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:130
 msgid "Tobacco"
 msgstr "Tabak"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:132
 msgid "No information regarding references to tobacco products"
 msgstr "Keine Informationen über Tabakprodukte"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:136 src/bz-age-rating-dialog.c:475
 msgid "Nudity"
 msgstr "Nacktheit"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:138
 msgid "No information regarding nudity of any sort"
 msgstr "Keine Informationen über Nacktszenen irgendeiner Form"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:142
 msgid "Sexual Themes"
 msgstr "Sexuelle Themen"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:144
 msgid "No information regarding references to or depictions of sexual nature"
 msgstr ""
 "Keine Informationen über Anspielungen oder Darstellungen sexueller Natur"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:148
 msgid "Profanity"
 msgstr "Obszönität"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:150
 msgid "No information regarding profanity of any kind"
 msgstr "Keine Informationen über Obszönität irgendeiner Art"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:154
 msgid "Inappropriate Humor"
 msgstr "Unangemessener Humor"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:156
 msgid "No information regarding inappropriate humor"
 msgstr "Keine Informationen über unangemessenen Humor"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:160
 msgid "Discrimination"
 msgstr "Diskriminierung"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:162
 msgid "No information regarding discriminatory language of any kind"
 msgstr "Keine Informationen über diskriminierender Sprache irgendeiner Art"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:166
 msgid "Advertising"
 msgstr "Werbung"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:168
 msgid "No information regarding advertising of any kind"
 msgstr "Keine Informationen über Werbung irgendeiner Art"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:172
 msgid "Gambling"
 msgstr "Glücksspiel"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:174
 msgid "No information regarding gambling of any kind"
 msgstr "Keine Informationen über Glücksspiel irgendeiner Art"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:178
 msgid "Purchasing"
 msgstr "Einkauf"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:180
 msgid "No information regarding the ability to spend money"
 msgstr "Keine Informationen über die Möglichkeit, reales Geld auszugeben"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:184
 msgid "Chat Between Users"
 msgstr "Mit anderen Nutzern chatten"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:186
 msgid "No information regarding ways to chat with other users"
 msgstr ""
 "Keine Informationen über die Möglichkeit, mit anderen Nutzern zu chatten."
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:190
 msgid "Audio Chat Between Users"
 msgstr "Audio-Chat zwischen Nutzern"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:192
 msgid "No information regarding ways to talk with other users"
 msgstr ""
 "Keine Informationen über die Möglichkeit, mit anderen Nutzern zu sprechen"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:196
 msgid "Contact Details"
 msgstr "Kontaktdetails"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:198
 msgid ""
 "No information regarding sharing of social network usernames or email "
@@ -380,85 +263,70 @@ msgstr ""
 "Keine Informationen über das Teilen von Benutzernamen und E-Mail-Adressen "
 "über soziale Netzwerke"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:202
 msgid "Identifying Information"
 msgstr "Identifizierende Informationen"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:204
-msgid "No information regarding sharing of user information with third parties"
+msgid ""
+"No information regarding sharing of user information with third parties"
 msgstr ""
 "Keine Informationen über das Teilen von Benutzerinformationen mit Dritten"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:208
 msgid "Location Sharing"
 msgstr "Standortfreigabe"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:210
 msgid "No information regarding sharing of physical location with other users"
 msgstr ""
 "Keine Informationen über das Teilen des physischen Aufenthaltsortes mit "
 "anderen Nutzern"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:214
 msgid "Prostitution"
 msgstr "Prostitution"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:216
 msgid "No information regarding references to prostitution"
 msgstr "Keine Informationen über die Erwähnung von Prostitution"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:220
 msgid "Adultery"
 msgstr "Ehebruch"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:222
 msgid "No information regarding references to adultery"
 msgstr "Keine Informationen über die Erwähnung von Ehebruch"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:226
 msgid "Sexualized Characters"
 msgstr "Sexualisierten Figuren"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:228
 msgid "No information regarding sexualized characters"
 msgstr "Keine Informationen über sexualisierte Figuren"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:232
 msgid "Desecration"
 msgstr "Schändung"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:234
 msgid "No information regarding references to desecration"
 msgstr "Keine Informationen über Erwähnungen von Schändung"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:238
 msgid "Human Remains"
 msgstr "Menschliche Überreste"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:240
 msgid "No information regarding visible dead human remains"
 msgstr "Keine Informationen über sichtbare menschliche Überreste"
 
-#. TRANSLATORS: content rating title, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:244
 msgid "Slavery"
 msgstr "Sklaverei"
 
-#. TRANSLATORS: content rating description, see https://hughsie.github.io/oars/
 #: src/bz-age-rating-dialog.c:246
 msgid "No information regarding references to slavery"
 msgstr "Keine Informationen über die Erwähnung von Sklaverei"
@@ -510,7 +378,6 @@ msgstr "Soziales"
 msgid "Violence"
 msgstr "Gewalt"
 
-#. Translators: Age rating format, e.g. "12+" for ages 12 and up
 #: src/bz-age-rating-dialog.c:686 src/context-tile-callbacks.c:177
 #, c-format
 msgid "%d+"
@@ -569,15 +436,15 @@ msgstr "Systemordner %s"
 #: src/bz-app-permissions.c:162
 #, c-format
 msgid "Home subfolder %s"
-msgstr ""
+msgstr "Persönlicher Unterordner %s"
 
 #: src/bz-app-permissions.c:164
 msgid "Host system folders"
-msgstr ""
+msgstr "Ordner des Host-Systems"
 
 #: src/bz-app-permissions.c:166
 msgid "Host system configuration from /etc"
-msgstr ""
+msgstr "Konfiguration des Host-Systems aus /etc"
 
 #: src/bz-app-permissions.c:169
 #, c-format
@@ -645,47 +512,47 @@ msgstr "Vorlagenordner"
 #: src/bz-app-permissions.c:197
 #, c-format
 msgid "User cache subfolder %s"
-msgstr ""
+msgstr "Unterordner %s im Benutzer-Zwischenspeicher"
 
 #: src/bz-app-permissions.c:198
 msgid "User cache folder"
-msgstr ""
+msgstr "Zwischenspeicher-Ordner des Benutzers"
 
 #: src/bz-app-permissions.c:201
 #, c-format
 msgid "User configuration subfolder %s"
-msgstr ""
+msgstr "Unterordner %s der Benutzerkonfiguration"
 
 #: src/bz-app-permissions.c:202
 msgid "User configuration folder"
-msgstr ""
+msgstr "Konfigurationsordner des Benutzers"
 
 #: src/bz-app-permissions.c:205
 #, c-format
 msgid "User data subfolder %s"
-msgstr ""
+msgstr "Unterordner %s der Benutzerdaten"
 
 #: src/bz-app-permissions.c:206
 msgid "User data folder"
-msgstr ""
+msgstr "Datenordner des Benutzers"
 
 #: src/bz-app-permissions.c:209
 #, c-format
 msgid "User runtime subfolder %s"
-msgstr ""
+msgstr "Unterordner %s der Benutzer-Laufzeit"
 
 #: src/bz-app-permissions.c:210
 msgid "User runtime folder"
-msgstr ""
+msgstr "Laufzeitordner des Benutzers"
 
 #: src/bz-app-permissions.c:212
 #, c-format
 msgid "Filesystem access to %s"
-msgstr ""
+msgstr "Dateisystemzugriff auf %s"
 
 #: src/bz-app-permissions.c:214
 msgid "Unknown filesystem path"
-msgstr ""
+msgstr "Unbekannter Dateisystempfad"
 
 #: src/bz-app-size-dialog.blp:30 src/bz-app-size-dialog.blp:71
 msgid "Download Size"
@@ -697,7 +564,7 @@ msgstr "Installierte Größe"
 
 #: src/bz-app-size-dialog.blp:72
 msgid "Amount to download from the internet"
-msgstr ""
+msgstr "Aus dem Internet herunterzuladende Menge"
 
 #: src/bz-app-size-dialog.blp:100
 msgid "Size on Disk"
@@ -705,7 +572,7 @@ msgstr "Größe im Speicher"
 
 #: src/bz-app-size-dialog.blp:203
 msgid "Open user data folder"
-msgstr ""
+msgstr "Benutzerdatenordner öffnen"
 
 #: src/bz-app-size-dialog.blp:213
 msgid "Your User Data"
@@ -713,7 +580,7 @@ msgstr "Ihre Benutzerdaten"
 
 #: src/bz-app-size-dialog.blp:214
 msgid "Caches, settings, and other app data"
-msgstr ""
+msgstr "Zwischenspeicher, Einstellungen und andere App-Daten"
 
 #: src/bz-app-size-dialog.blp:234
 msgid "Cache"
@@ -750,37 +617,92 @@ msgstr "Speicher"
 msgid "Verified"
 msgstr "Verifiziert"
 
-#. Translators: As in 'The app is installed'.
-#: src/bz-app-tile.blp:87 src/bz-releases-list.c:206
-#: src/context-tile-callbacks.c:136
+#: src/bz-app-tile.blp:87 src/bz-aur-review.c:1454
+#: src/bz-github-install-dialog.c:242 src/bz-github-install-dialog.c:306
+#: src/bz-releases-list.c:206 src/context-tile-callbacks.c:136
 msgid "Installed"
 msgstr "Installiert"
 
-#. Translators: Put one translator per line, in the form NAME <EMAIL>, YEAR1, YEAR2
-#: src/bz-application.c:726
+#: src/bz-appimage-update.c:239 src/bz-appimage-update.c:529
+#: src/bz-github-apps.c:989
+#, c-format
+msgid "Not an address: %s"
+msgstr "Keine Adresse: %s"
+
+#: src/bz-appimage-update.c:249 src/bz-appimage-update.c:537
+#: src/bz-github-apps.c:997
+#, c-format
+msgid "%s answered %u"
+msgstr "%s antwortete %u"
+
+#: src/bz-appimage-update.c:370
+#, c-format
+msgid "No file named like %s in the release"
+msgstr "Keine Datei mit einem Namen wie %s in der Veröffentlichung"
+
+#: src/bz-appimage-update.c:375
+#, c-format
+msgid ""
+"This AppImage’s updates come from a kind of source Flamingo Store does not "
+"know: %s"
+msgstr ""
+"Die Aktualisierungen dieses AppImages kommen aus einer Quelle, die Flamingo "
+"Store nicht kennt: %s"
+
+#: src/bz-appimage-update.c:451
+msgid "This AppImage does not say where its updates are"
+msgstr "Dieses AppImage gibt nicht an, woher seine Aktualisierungen kommen"
+
+#: src/bz-appimage-update.c:464 src/bz-appimage-update.c:474
+#, c-format
+msgid "Could not read %s"
+msgstr "%s konnte nicht gelesen werden"
+
+#: src/bz-appimage-update.c:567 src/bz-github-apps.c:1033
+#, c-format
+msgid "The download of %s does not match what its release says it is"
+msgstr ""
+"Der Download von %s stimmt nicht mit den Angaben der Veröffentlichung "
+"überein"
+
+#: src/bz-appimage-update.c:575
+#, c-format
+msgid "Could not put %s in place: %s"
+msgstr "%s konnte nicht abgelegt werden: %s"
+
+#: src/bz-application.c:774 src/bz-window.blp:54 src/bz-window.blp:220
+#: src/bz-window.c:477 src/bz-window.c:478
+#: data/org.flamingo.Store.desktop.in:3
+#: data/org.flamingo.Store.metainfo.xml.in:7
+msgid "Flamingo Store"
+msgstr "Flamingo Store"
+
+#: src/bz-application.c:779
 msgid "translator-credits"
 msgstr ""
 "renner\n"
 "Mandarinoo\n"
 "min7-i"
 
-#: src/bz-application.c:736
+#: src/bz-application.c:787
+msgid "Based on Bazaar by"
+msgstr "Basiert auf Bazaar von"
+
+#: src/bz-application.c:792
 msgid "Special Thanks"
 msgstr "Besonderer Dank"
 
-#: src/bz-application.c:794
+#: src/bz-application.c:852
 msgid "Logged Out Successfully!"
 msgstr "Erfolgreich abgemeldet!"
 
-#: src/bz-application.c:1000
+#: src/bz-application.c:1059
 msgid "Ubuntu Troubles!"
-msgstr ""
+msgstr "Probleme mit Ubuntu!"
 
-#: src/bz-application.c:1003
+#: src/bz-application.c:1062
 msgid ""
-"Ubuntu 25.10 and newer have messed up default security rules, making it "
-"<b>impossible to install apps</b> from the Flatpak version of Bazaar, please "
-"just use the normal package for now by using\n"
+"Ubuntu 25.10 and newer have messed up default security rules, making it <b>impossible to install apps</b> from the Flatpak version of Flamingo Store, please just use the normal package for now by using\n"
 "\n"
 "<tt>sudo apt install bazaar</tt>\n"
 "\n"
@@ -788,111 +710,117 @@ msgid ""
 "\n"
 "<tt>flatpak uninstall org.flamingo.Store</tt>"
 msgstr ""
+"Ubuntu 25.10 und neuer haben fehlerhafte Standard-Sicherheitsregeln, die es <b>unmöglich machen, Apps zu installieren</b>, wenn die Flatpak-Version von Flamingo Store verwendet wird. Bitte verwenden Sie vorerst das normale Paket mit\n"
+"\n"
+"<tt>sudo apt install bazaar</tt>\n"
+"\n"
+"Diese Flatpak-Version können Sie dann entfernen mit\n"
+"\n"
+"<tt>flatpak uninstall org.flamingo.Store</tt>"
 
-#: src/bz-application.c:1009
-#, fuzzy
+#: src/bz-application.c:1068
 msgid "Continue Anyway"
-msgstr "Trotzdem installieren"
+msgstr "Trotzdem fortfahren"
 
-#: src/bz-application.c:1025
+#: src/bz-application.c:1084
 msgid "Performing setup…"
 msgstr "Einrichtung wird durchgeführt…"
 
-#: src/bz-application.c:1124
+#: src/bz-application.c:1185
 msgid "Set Up System Flathub?"
 msgstr "Flathub auf diesem System einrichten?"
 
-#: src/bz-application.c:1127
+#: src/bz-application.c:1188
 msgid ""
-"The system Flathub remote is not set up. Bazaar requires Flathub to be "
-"configured on the system Flatpak installation to browse and install "
-"applications.\n"
+"The system Flathub remote is not set up. Flamingo Store requires Flathub to be configured on the system Flatpak installation to browse and install applications.\n"
 "\n"
-"You can still use Bazaar to browse and remove already installed apps."
+"You can still use Flamingo Store to browse and remove already installed apps."
 msgstr ""
+"Die systemweite Flathub-Quelle ist nicht eingerichtet. Flamingo Store benötigt Flathub in der systemweiten Flatpak-Installation, um Anwendungen zu durchsuchen und zu installieren.\n"
+"\n"
+"Sie können Flamingo Store weiterhin verwenden, um bereits installierte Apps anzusehen und zu entfernen."
 
-#: src/bz-application.c:1134
+#: src/bz-application.c:1195
 msgid "Set Up Flathub?"
 msgstr "Flathub einrichten?"
 
-#: src/bz-application.c:1137
+#: src/bz-application.c:1198
 msgid ""
-"Flathub is not set up on this system. You will not be able to browse and "
-"install applications in Bazaar if its unavailable.\n"
+"Flathub is not set up on this system. You will not be able to browse and install applications in Flamingo Store if its unavailable.\n"
 "\n"
-"You can still use Bazaar to browse and remove already installed apps."
+"You can still use Flamingo Store to browse and remove already installed apps."
 msgstr ""
-"Flathub ist auf diesem System nicht eingerichtet. Es wird benötigt, um in "
-"Bazaar nach Anwendungen zu suchen und diese installieren zu können.\n"
+"Flathub ist auf diesem System nicht eingerichtet. Ohne Flathub können Sie in Flamingo Store keine Anwendungen durchsuchen und installieren.\n"
 "\n"
-"Bazaar kann weiterhin verwendet werden, um nach installierten Apps zu suchen "
-"und diese zu verwalten."
+"Sie können Flamingo Store weiterhin verwenden, um bereits installierte Apps anzusehen und zu entfernen."
 
-#: src/bz-application.c:1143
+#: src/bz-application.c:1204
 msgid "Later"
 msgstr "Später"
 
-#: src/bz-application.c:1144
+#: src/bz-application.c:1205
 msgid "Set Up Flathub"
 msgstr "Flathub einrichten"
 
-#: src/bz-application.c:1675
+#: src/bz-application.c:1751
 msgid "A backend error occurred"
 msgstr "Ein Backend-Fehler ist aufgetreten"
 
-#: src/bz-application.c:1883 src/bz-application.c:4148
+#: src/bz-application.c:1970 src/bz-application.c:4434
 msgid "Refreshing…"
 msgstr "Wird aktualisiert..."
 
-#: src/bz-application.c:2042
+#: src/bz-application.c:2129
 #, c-format
 msgid "Loading %d apps…"
 msgstr "%d Apps werden geladen..."
 
-#: src/bz-application.c:2095 src/bz-application.c:2169
+#: src/bz-application.c:2182 src/bz-application.c:2256
 msgid "Failed to open file"
 msgstr "Datei konnte nicht geöffnet werden"
 
-#: src/bz-application.c:2183
+#: src/bz-application.c:2270
 msgid "Failed to load metainfo"
 msgstr "Metadaten konnten nicht geladen werden"
 
-#: src/bz-application.c:2277
+#: src/bz-application.c:2370
 msgid "An initialization error occurred"
 msgstr "Ein Intitialisierungsfehler ist aufgetreten"
 
-#: src/bz-application.c:2673
+#: src/bz-application.c:2816
 msgid "Checking for updates…"
 msgstr "Wird auf Aktualisierungen geprüft…"
 
-#: src/bz-application.c:2729
+#: src/bz-application.c:2883
 msgid "Failed to check for updates"
 msgstr "Prüfung auf Aktualisierungen ist fehlgeschlagen"
 
-#: src/bz-application.c:3916
+#: src/bz-application.c:4178
 msgid "Malformed Link"
 msgstr "Ungültiger Link"
 
-#: src/bz-application.c:3917
+#: src/bz-application.c:4179
 msgid ""
-"The link used to open this app has incorrect capitalization and may stop "
-"working in the future.\n"
+"The link used to open this app has incorrect capitalization and may stop working in the future.\n"
 "\n"
 "This is most likely caused by KRunner sending incorrect app IDs"
 msgstr ""
+"Der Link, mit dem diese App geöffnet wurde, hat eine falsche Groß-/Kleinschreibung und funktioniert in Zukunft möglicherweise nicht mehr.\n"
+"\n"
+"Die Ursache ist höchstwahrscheinlich, dass KRunner falsche App-IDs sendet"
 
-#: src/bz-application.c:3925
+#: src/bz-application.c:4187
 msgid "Could not find app"
 msgstr "App konnte nicht gefunden werden"
 
-#: src/bz-application.c:4145
-#, fuzzy, c-format
+#: src/bz-application.c:4431
+#, c-format
 msgid "Loading %d app…"
 msgid_plural "Loading %d apps…"
-msgstr[0] "%d Apps werden geladen..."
-msgstr[1] "%d Apps werden geladen..."
+msgstr[0] "%d App wird geladen …"
+msgstr[1] "%d Apps werden geladen …"
 
-#: src/bz-application.c:4150
+#: src/bz-application.c:4436
 msgid "Writing to cache…"
 msgstr "Cache wird geschrieben..."
 
@@ -912,7 +840,166 @@ msgstr "%d Apps"
 
 #: src/bz-article.blp:86
 msgid "Failed to Load Article"
+msgstr "Artikel konnte nicht geladen werden"
+
+#: src/bz-aur-review.c:304
+#, c-format
+msgid "The AUR answered %u %s"
+msgstr "Das AUR antwortete %u %s"
+
+#: src/bz-aur-review.c:626
+#, c-format
+msgid "Could not unpack the build files: %s"
+msgstr "Die Build-Dateien konnten nicht entpackt werden: %s"
+
+#: src/bz-aur-review.c:863
+#, c-format
+msgid "“%s” is not a name the AUR gives packages"
+msgstr "„%s“ ist kein Paketname, den das AUR vergibt"
+
+#: src/bz-aur-review.c:897
+#, c-format
+msgid "The AUR has no build script for %s"
+msgstr "Das AUR hat kein Build-Skript für %s"
+
+#: src/bz-aur-review.c:956
+#, c-format
+msgid ""
+"Building needs %s, which come with the base-devel group: install it with "
+"“sudo pacman -S --needed base-devel”"
 msgstr ""
+"Zum Bauen wird %s benötigt, das zur Gruppe base-devel gehört: Installieren "
+"Sie es mit „sudo pacman -S --needed base-devel“"
+
+#: src/bz-aur-review.c:969
+#, c-format
+msgid "It also needs %s, which neither the repositories nor the AUR have"
+msgid_plural ""
+"It also needs %s, which neither the repositories nor the AUR have"
+msgstr[0] ""
+"Es benötigt außerdem %s, das weder die Paketquellen noch das AUR haben"
+msgstr[1] ""
+"Es benötigt außerdem %s, die weder die Paketquellen noch das AUR haben"
+
+#: src/bz-aur-review.c:1394
+#, c-format
+msgid "A link to %s"
+msgstr "Ein Link auf %s"
+
+#: src/bz-aur-review.c:1406
+#, c-format
+msgid "Not a text file (%s)"
+msgstr "Keine Textdatei (%s)"
+
+#: src/bz-aur-review.c:1458
+#, c-format
+msgid "From %s"
+msgstr "Aus %s"
+
+#: src/bz-aur-review.c:1465
+#, c-format
+msgid "Built first from the AUR (%s, its files are below)"
+msgstr "Wird zuerst aus dem AUR gebaut (%s, seine Dateien stehen unten)"
+
+#: src/bz-aur-review.c:1470
+msgid "Not in the repositories or the AUR"
+msgstr "Weder in den Paketquellen noch im AUR"
+
+#: src/bz-aur-review.c:1491
+msgid "None"
+msgstr "Keine"
+
+#: src/bz-aur-review.c:1493
+msgid "Some are not in the repositories or the AUR"
+msgstr "Einige sind weder in den Paketquellen noch im AUR"
+
+#: src/bz-aur-review.c:1497
+#, c-format
+msgid "%u to build from the AUR first, %u from the repositories"
+msgid_plural "%u to build from the AUR first, %u from the repositories"
+msgstr[0] "%u wird zuerst aus dem AUR gebaut, %u aus den Paketquellen"
+msgstr[1] "%u werden zuerst aus dem AUR gebaut, %u aus den Paketquellen"
+
+#: src/bz-aur-review.c:1506
+#, c-format
+msgid "%u to install from the repositories first"
+msgid_plural "%u to install from the repositories first"
+msgstr[0] "%u wird zuerst aus den Paketquellen installiert"
+msgstr[1] "%u werden zuerst aus den Paketquellen installiert"
+
+#: src/bz-aur-review.c:1513
+msgid "All installed"
+msgstr "Alle installiert"
+
+#: src/bz-aur-review.c:1570
+#, c-format
+msgid ""
+"It replaces %s, which is installed and conflicts with it: installing it "
+"removes it"
+msgid_plural ""
+"It replaces %s, which are installed and conflict with it: installing it "
+"removes them"
+msgstr[0] ""
+"Es ersetzt %s, das installiert ist und damit in Konflikt steht: Beim "
+"Installieren wird es entfernt"
+msgstr[1] ""
+"Es ersetzt %s, die installiert sind und damit in Konflikt stehen: Beim "
+"Installieren werden sie entfernt"
+
+#: src/bz-aur-review.c:1665 src/bz-aur-review.c:1675
+msgid "Review Build Files"
+msgstr "Build-Dateien prüfen"
+
+#: src/bz-aur-review.c:1687
+msgid "Downloading the build files…"
+msgstr "Build-Dateien werden heruntergeladen …"
+
+#: src/bz-aur-review.c:1694
+msgid "Could Not Get the Build Files"
+msgstr "Die Build-Dateien konnten nicht abgerufen werden"
+
+#: src/bz-aur-review.c:1705
+msgid ""
+"Packages from the AUR are shared by its users and are not checked by Arch "
+"Linux. Building runs these files on your computer with your account’s "
+"rights, and the package they make is installed with full access to your "
+"system. Only continue if you have read them and trust them."
+msgstr ""
+"Pakete aus dem AUR werden von seinen Nutzern geteilt und nicht von Arch "
+"Linux geprüft. Beim Bauen werden diese Dateien mit den Rechten Ihres Kontos "
+"auf Ihrem Rechner ausgeführt, und das erzeugte Paket wird mit vollem Zugriff"
+" auf Ihr System installiert. Fahren Sie nur fort, wenn Sie sie gelesen haben"
+" und ihnen vertrauen."
+
+#: src/bz-aur-review.c:1723
+msgid "Dependencies"
+msgstr "Abhängigkeiten"
+
+#: src/bz-aur-review.c:1728
+msgid "Files"
+msgstr "Dateien"
+
+#: src/bz-aur-review.c:1734
+msgid "File to Show"
+msgstr "Anzuzeigende Datei"
+
+#: src/bz-aur-review.c:1755
+msgid "File Contents"
+msgstr "Dateiinhalt"
+
+#: src/bz-aur-review.c:1775
+msgid "View on the _AUR"
+msgstr "Im _AUR ansehen"
+
+#: src/bz-aur-review.c:1784 src/bz-transaction-dialog.c:202
+#: src/bz-transaction-dialog.c:231 src/bz-transaction-dialog.c:276
+#: src/bz-transaction-dialog.c:643
+msgid "_Cancel"
+msgstr "_Abbrechen"
+
+#: src/bz-aur-review.c:1788
+msgid "_Build and Install"
+msgstr "_Bauen und installieren"
 
 #: src/bz-bundle-install-dialog.blp:21 src/bz-bundle-install-dialog.blp:27
 msgid "Bundle Installation"
@@ -920,21 +1007,22 @@ msgstr "Bundle-Installation"
 
 #: src/bz-bundle-install-dialog.blp:198
 msgid "Additional dependencies may take extra space"
-msgstr ""
+msgstr "Zusätzliche Abhängigkeiten können weiteren Speicherplatz belegen"
 
 #: src/bz-bundle-install-dialog.blp:232
 msgid ""
-"Installing this app may require adding a new software source. Other apps "
-"from this source will show up in Bazaar.\n"
+"Installing this app may require adding a new software source. Other apps from this source will show up in Flamingo Store.\n"
 "\n"
 "Only add this source if you're sure you trust it."
 msgstr ""
+"Für die Installation dieser App muss eventuell eine neue Softwarequelle hinzugefügt werden. Andere Apps aus dieser Quelle werden dann in Flamingo Store angezeigt.\n"
+"\n"
+"Fügen Sie diese Quelle nur hinzu, wenn Sie ihr sicher vertrauen."
 
 #: src/bz-bundle-install-dialog.blp:412
 msgid "Successfully Installed!"
 msgstr "Erfolgreich installiert!"
 
-#. TRANSLATORS: Button to launch an installed app
 #: src/bz-bundle-install-dialog.blp:438 src/bz-bundle-install-dialog.blp:524
 #: src/bz-rich-app-tile.blp:199 src/bz-transaction-tile.blp:300
 msgid "Open"
@@ -959,7 +1047,7 @@ msgstr "Unbekannte Installationsgöße"
 #: src/bz-bundle-install-dialog.c:171
 #, c-format
 msgid "About %s to install"
-msgstr ""
+msgstr "Etwa %s zu installieren"
 
 #: src/bz-bundle-install-dialog.c:214
 msgid "No special permissions"
@@ -974,6 +1062,8 @@ msgid ""
 "There is no curation information provided on this system. You can still "
 "browse apps on Flathub"
 msgstr ""
+"Auf diesem System sind keine Kuratierungsinformationen vorhanden. Sie können"
+" dennoch Apps auf Flathub durchsuchen"
 
 #: src/bz-curated-view.blp:33
 msgid "Browse Flathub"
@@ -997,6 +1087,8 @@ msgid ""
 "The ownership of the %s app ID has not been verified and it may be a "
 "community package."
 msgstr ""
+"Die Inhaberschaft der App-ID %s wurde nicht überprüft; es könnte sich um ein"
+" Community-Paket handeln."
 
 #: src/bz-developer-badge.c:237
 #, c-format
@@ -1004,6 +1096,7 @@ msgid ""
 "The ownership of the %s app ID has been manually verified by the Flathub "
 "team."
 msgstr ""
+"Die Inhaberschaft der App-ID %s wurde vom Flathub-Team manuell überprüft."
 
 #: src/bz-developer-badge.c:253
 #, c-format
@@ -1011,50 +1104,55 @@ msgid ""
 "The ownership of the %1$s app ID has been verified by <b>%2$s</b> on "
 "<b>%3$s</b>."
 msgstr ""
+"Die Inhaberschaft der App-ID %1$s wurde von <b>%2$s</b> am <b>%3$s</b> "
+"überprüft."
 
 #: src/bz-developer-badge.c:260
 #, c-format
 msgid "The ownership of the %1$s app ID has been verified using %2$s."
-msgstr ""
+msgstr "Die Inhaberschaft der App-ID %1$s wurde mit %2$s überprüft."
 
 #: src/bz-developer-badge.c:264
 #, c-format
 msgid "The ownership of the %s app ID has been verified."
-msgstr ""
+msgstr "Die Inhaberschaft der App-ID %s wurde überprüft."
 
-#: src/bz-donations-dialog.blp:7
-#, fuzzy
-msgid "Bazaar Release"
-msgstr "Bazaar-Inspektor"
+#: src/bz-distrobox.c:34
+msgid "Arch Linux"
+msgstr "Arch Linux"
 
-#: src/bz-donations-dialog.blp:77
-msgid "Full Release Notes"
-msgstr ""
+#: src/bz-distrobox.c:36
+msgid "Debian"
+msgstr "Debian"
 
-#: src/bz-donations-dialog.blp:112
-msgid "This release was made possible by users like you!"
-msgstr "Diese Version von Bazaar wurde durch Nutzer wie dich möglich gemacht!"
+#: src/bz-distrobox.c:38
+msgid "Fedora"
+msgstr "Fedora"
 
-#: src/bz-donations-dialog.blp:121
+#: src/bz-distrobox.c:221
+msgid "No container is made for this"
+msgstr "Dafür wird kein Container erstellt"
+
+#: src/bz-distrobox.c:227
 msgid ""
-"I love making Bazaar, but I cannot do it alone. Help support further "
-"development by donating on Ko-Fi."
-msgstr "Unterstütze meine Arbeit an Bazaar mit einer Spende auf Ko-Fi."
+"Installing other systems’ packages needs Distrobox, and Podman or Docker"
+msgstr ""
+"Zum Installieren von Paketen anderer Systeme werden Distrobox und Podman "
+"oder Docker benötigt"
 
-#: src/bz-donations-dialog.blp:136
-msgid "Donate to Bazaar"
-msgstr "An Bazaar spenden"
-
-#. Translators: the %s format specifier will be something along the lines of "0.7.6" etc
-#: src/bz-donations-dialog.c:228
+#: src/bz-distrobox.c:242
 #, c-format
-msgid "What's New in %s?"
-msgstr "Was ist neu in %s?"
+msgid "Making the %s container"
+msgstr "Container %s wird erstellt"
 
-#. Translators: this is a release date label, like "Released February 9, 2026"
-#: src/bz-donations-dialog.c:244
-msgid "Released %B %-e, %Y"
-msgstr "Veröffentlicht %B %-e, %Y"
+#: src/bz-distrobox.c:253
+#, c-format
+msgid "Setting up the %s container"
+msgstr "Container %s wird eingerichtet"
+
+#: src/bz-distrobox.c:355
+msgid "Its apps could not be added to the menu"
+msgstr "Seine Apps konnten nicht zum Menü hinzugefügt werden"
 
 #: src/bz-entry-group-util.c:73
 msgid "Choose an Installation"
@@ -1076,11 +1174,11 @@ msgstr "Abbrechen"
 msgid "For This User Only"
 msgstr "Nur für diesen Benutzer"
 
-#: src/bz-entry-selection-row.c:112
+#: src/bz-entry-selection-row.c:113
 msgid "this user"
 msgstr "dieser Benutzer"
 
-#: src/bz-entry-selection-row.c:112
+#: src/bz-entry-selection-row.c:113
 msgid "all users"
 msgstr "alle Benutzer"
 
@@ -1089,7 +1187,6 @@ msgstr "alle Benutzer"
 msgid "Details"
 msgstr "Details"
 
-#. TRANSLATORS: tooltip for a button that copies text to the clipboard
 #: src/bz-error-dialog.blp:48
 msgid "Copy"
 msgstr "Kopieren"
@@ -1101,7 +1198,7 @@ msgstr "Kopiert."
 
 #: src/bz-favorite-button.blp:14
 msgid "Favorite Count"
-msgstr ""
+msgstr "Anzahl der Favoriten"
 
 #: src/bz-favorite-button.c:388
 msgid "Failed to update favorite"
@@ -1129,7 +1226,7 @@ msgstr "Keine Favoriten"
 
 #: src/bz-favorites-page.blp:48
 msgid "Applications you mark as favorite will appear here"
-msgstr ""
+msgstr "Als Favorit markierte Anwendungen erscheinen hier"
 
 #: src/bz-favorites-tile.blp:60
 msgid "Support This Application"
@@ -1153,39 +1250,35 @@ msgstr "Weiter"
 
 #: src/bz-flathub-category.c:95
 msgid "Editing"
-msgstr ""
+msgstr "Bearbeitung"
 
 #: src/bz-flathub-category.c:96
 msgid "Midi"
-msgstr ""
+msgstr "MIDI"
 
 #: src/bz-flathub-category.c:97
 msgid "Mixer"
-msgstr ""
+msgstr "Mischpult"
 
-#. Translators: Search suggestion: the english text will be used for the
-#. search regardless of what you put here, so don't worry about the string
-#. yielding poor search results. Focus on correctness and friendliness,
-#. etc
 #: src/bz-flathub-category.c:98 src/bz-search-pill-list.c:77
 msgid "Music"
 msgstr "Musik"
 
 #: src/bz-flathub-category.c:99
 msgid "Player"
-msgstr ""
+msgstr "Wiedergabe"
 
 #: src/bz-flathub-category.c:100
 msgid "Recorder"
-msgstr ""
+msgstr "Aufnahme"
 
 #: src/bz-flathub-category.c:101
 msgid "Sequencer"
-msgstr ""
+msgstr "Sequenzer"
 
 #: src/bz-flathub-category.c:102
 msgid "Tuner"
-msgstr ""
+msgstr "Stimmgerät"
 
 #: src/bz-flathub-category.c:103
 msgid "TV"
@@ -1450,41 +1543,36 @@ msgid "More Games"
 msgstr "Mehr Spiele"
 
 #: src/bz-flathub-category.c:152 src/bz-flathub-page.blp:424
-#, fuzzy
 msgid "Emulators"
-msgstr "Emulator"
+msgstr "Emulatoren"
 
 #: src/bz-flathub-category.c:152
-#, fuzzy
 msgid "More Emulators"
-msgstr "Emulator"
+msgstr "Weitere Emulatoren"
 
 #: src/bz-flathub-category.c:153 src/bz-flathub-page.blp:430
 msgid "Launchers"
-msgstr ""
+msgstr "Starter"
 
 #: src/bz-flathub-category.c:153
-#, fuzzy
 msgid "More Game Launchers"
-msgstr "Mehr Spiele"
+msgstr "Weitere Spiele-Starter"
 
 #: src/bz-flathub-category.c:154
-#, fuzzy
 msgid "Game Tools"
-msgstr "Werkzeuge"
+msgstr "Spiele-Werkzeuge"
 
 #: src/bz-flathub-category.c:154
-#, fuzzy
 msgid "More Game Tools"
-msgstr "Mehr Spiele"
+msgstr "Weitere Spiele-Werkzeuge"
 
 #: src/bz-flathub-curated-section.c:65
 msgid "New Year, New Workflows"
-msgstr ""
+msgstr "Neues Jahr, neue Arbeitsweisen"
 
 #: src/bz-flathub-curated-section.c:65
 msgid "Apps to take notes, track tasks, and make plans"
-msgstr ""
+msgstr "Apps für Notizen, Aufgaben und Pläne"
 
 #: src/bz-flathub-curated-section.c:66
 msgid "Staff Picks"
@@ -1495,13 +1583,13 @@ msgid "Apps we love right now"
 msgstr "Empfehlungen der Redaktion"
 
 #: src/bz-flathub-curated-section.c:67
-#, fuzzy
 msgid "Get Creative"
-msgstr "Erstellen"
+msgstr "Werden Sie kreativ"
 
 #: src/bz-flathub-curated-section.c:67
 msgid "Essential apps for drawing, editing photos, and digital design"
 msgstr ""
+"Unverzichtbare Apps zum Zeichnen, für Fotobearbeitung und digitales Design"
 
 #: src/bz-flathub-curated-section.c:68
 msgid "Build Native Apps"
@@ -1517,7 +1605,7 @@ msgstr "Bleibe in Kontakt"
 
 #: src/bz-flathub-curated-section.c:69
 msgid "Essential collaboration and communication apps"
-msgstr ""
+msgstr "Unverzichtbare Apps für Zusammenarbeit und Kommunikation"
 
 #: src/bz-flathub-curated-section.c:70
 msgid "Ready for Vacations"
@@ -1533,7 +1621,7 @@ msgstr "Jeden Tag ein bischen schlauer"
 
 #: src/bz-flathub-curated-section.c:71
 msgid "Apps to help you study, research, and write"
-msgstr ""
+msgstr "Apps zum Lernen, Recherchieren und Schreiben"
 
 #: src/bz-flathub-curated-section.c:72
 msgid "Get Cozy"
@@ -1541,7 +1629,7 @@ msgstr "Mache es dir bequem"
 
 #: src/bz-flathub-curated-section.c:72
 msgid "Great apps for reading, watching movies, and playing games"
-msgstr ""
+msgstr "Großartige Apps zum Lesen, für Filme und Spiele"
 
 #: src/bz-flathub-curated-section.c:73
 msgid "Web Developer Essentials"
@@ -1549,7 +1637,7 @@ msgstr "Werkzeuge für Webentwickler"
 
 #: src/bz-flathub-curated-section.c:73
 msgid "Making websites is more fun with these apps"
-msgstr ""
+msgstr "Mit diesen Apps macht das Erstellen von Websites mehr Spaß"
 
 #: src/bz-flathub-curated-section.c:74
 msgid "Take Better Notes"
@@ -1557,7 +1645,7 @@ msgstr "Erstelle bessere Notizen"
 
 #: src/bz-flathub-curated-section.c:74
 msgid "Find your new favorite note taking tool"
-msgstr ""
+msgstr "Finden Sie Ihr neues Lieblings-Notizwerkzeug"
 
 #: src/bz-flathub-curated-section.c:75
 msgid "Get Focused"
@@ -1565,23 +1653,23 @@ msgstr "Fokus"
 
 #: src/bz-flathub-curated-section.c:75
 msgid "Great apps for task management"
-msgstr ""
+msgstr "Großartige Apps für die Aufgabenverwaltung"
 
 #: src/bz-flathub-curated-section.c:76
 msgid "Make Some Noise"
-msgstr ""
+msgstr "Machen Sie Lärm"
 
 #: src/bz-flathub-curated-section.c:76
 msgid "Apps for creating and producing music"
-msgstr ""
+msgstr "Apps zum Komponieren und Produzieren von Musik"
 
 #: src/bz-flathub-curated-section.c:77
 msgid "Get To Work"
-msgstr ""
+msgstr "An die Arbeit"
 
 #: src/bz-flathub-curated-section.c:77
 msgid "Essential office apps"
-msgstr ""
+msgstr "Unverzichtbare Büro-Apps"
 
 #: src/bz-flathub-page.blp:22
 msgid "Flathub Not Added"
@@ -1616,9 +1704,8 @@ msgid "On the Go"
 msgstr "Unterwegs"
 
 #: src/bz-flathub-page.blp:279
-#, fuzzy
 msgid "Apps for your Linux phones and tablets"
-msgstr "Apps für dein Linux Handy oder Tablet"
+msgstr "Apps für Ihre Linux-Telefone und -Tablets"
 
 #: src/bz-flathub-page.blp:290 src/bz-flathub-page.blp:322
 msgid "More Mobile Apps"
@@ -1630,7 +1717,12 @@ msgstr "Wir ♥​ Spiele"
 
 #: src/bz-flathub-page.blp:393
 msgid "Games and apps to run your favorite titles"
-msgstr ""
+msgstr "Spiele und Apps, um Ihre Lieblingstitel auszuführen"
+
+#: src/bz-flatpak-entry.c:959
+#, c-format
+msgid "%s (%s)"
+msgstr "%s (%s)"
 
 #: src/bz-full-view.blp:33
 msgid "No Results"
@@ -1644,6 +1736,8 @@ msgstr "Versuchen Sie eine andere Suchanfrage"
 msgid ""
 "This is a local preview, some details may differ from the published listing"
 msgstr ""
+"Dies ist eine lokale Vorschau; einige Angaben können vom veröffentlichten "
+"Eintrag abweichen"
 
 #: src/bz-full-view.blp:106
 msgid "Preview Store Appearance"
@@ -1664,7 +1758,7 @@ msgstr ""
 
 #: src/bz-full-view.blp:536
 msgid "Trash Data"
-msgstr ""
+msgstr "Daten in den Papierkorb verschieben"
 
 #: src/bz-full-view.blp:599
 msgid "Add-ons"
@@ -1676,72 +1770,432 @@ msgstr "Mehr Erweiterungen"
 
 #: src/bz-full-view.blp:645
 msgid "Links"
-msgstr ""
+msgstr "Links"
 
 #: src/bz-full-view.blp:676
 msgid "Similar Apps"
 msgstr "Ähnliche Apps"
 
-#: src/bz-full-view.c:181
+#: src/bz-full-view.c:183
 msgid "No URL"
 msgstr "Keine URL"
 
-#: src/bz-full-view.c:199
-#, fuzzy
+#: src/bz-full-view.c:201
 msgid ""
 "This app has a FLOSS license, meaning the source code can be audited for "
 "safety."
 msgstr ""
-"Diese App steht unter einer FLOSS-Lizenz, was bedeutet, dass der Quellcode "
-"auf Sicherheit geprüft werden kann."
+"Diese App hat eine freie Lizenz, ihr Quellcode kann also auf Sicherheit "
+"geprüft werden."
 
-#: src/bz-full-view.c:200
-#, fuzzy
+#: src/bz-full-view.c:202
 msgid ""
 "This app has a proprietary license, meaning the source code is developed "
 "privately and cannot be audited by an independent third party."
 msgstr ""
-"Diese App hat eine proprietäre Lizenz, das bedeute, dass der Quellcode "
-"privat entwickelt wird und kann nicht von einer unabhängigen dritten Partei "
-"überprüft werden."
+"Diese App hat eine proprietäre Lizenz, ihr Quellcode wird also nicht "
+"öffentlich entwickelt und kann nicht von unabhängiger Seite geprüft werden."
 
-#: src/bz-full-view.c:207
+#: src/bz-full-view.c:209
 msgid "More Apps"
 msgstr "Mehr Apps"
 
-#: src/bz-full-view.c:208
+#: src/bz-full-view.c:210
 #, c-format
 msgid "More Apps by %s"
 msgstr "Mehr Apps von %s"
 
-#: src/bz-full-view.c:215
+#: src/bz-full-view.c:217
 msgid "Other Apps by this Developer"
 msgstr "Andere Apps von diesem Entwickler"
 
-#: src/bz-full-view.c:217 src/bz-full-view.c:309
+#: src/bz-full-view.c:219 src/bz-full-view.c:311
 #, c-format
 msgid "Other Apps by %s"
 msgstr "Andere Apps von %s"
 
-#: src/bz-full-view.c:226
+#: src/bz-full-view.c:228
 #, c-format
 msgid "%s is not installed, but it still has <b>%s</b> of data present."
 msgstr "%s ist nicht installiert, belegt aber noch <b>%s</b> an Speicher."
 
-#: src/bz-full-view.c:311
+#: src/bz-full-view.c:313
 msgid "Other Apps"
 msgstr "Andere Apps"
 
-#: src/bz-full-view.c:313
+#: src/bz-full-view.c:315
 #, c-format
 msgid "%d Application"
 msgid_plural "%d Applications"
 msgstr[0] "%d App"
 msgstr[1] "%d Apps"
 
-#: src/bz-full-view.c:470 src/bz-user-data-tile.c:160
+#: src/bz-full-view.c:472 src/bz-user-data-tile.c:160
 msgid "Failed to Remove User Data"
 msgstr "Benutzerdaten konnten nicht entfernt werden"
+
+#: src/bz-github-apps.c:79 src/bz-install-controls.c:370
+#: src/bz-pacman-entry.c:340
+msgid "AppImage"
+msgstr "AppImage"
+
+#: src/bz-github-apps.c:81
+msgid "Flatpak Bundle"
+msgstr "Flatpak-Paket"
+
+#: src/bz-github-apps.c:83 src/bz-install-controls.c:383
+msgid "System Package"
+msgstr "Systempaket"
+
+#: src/bz-github-apps.c:85
+msgid "Archive"
+msgstr "Archiv"
+
+#: src/bz-github-apps.c:87 src/bz-github-install-dialog.c:573
+msgid "Windows Application"
+msgstr "Windows-Anwendung"
+
+#: src/bz-github-apps.c:89
+msgid "Package in a Container"
+msgstr "Paket in einem Container"
+
+#: src/bz-github-apps.c:92
+msgid "Other"
+msgstr "Andere"
+
+#: src/bz-github-apps.c:424
+#, c-format
+msgid "%s is not a file"
+msgstr "%s ist keine Datei"
+
+#: src/bz-github-apps.c:436
+#, c-format
+msgid "%s is no kind of file Flamingo Store installs here"
+msgstr "%s ist keine Dateiart, die Flamingo Store hier installiert"
+
+#: src/bz-github-apps.c:512
+msgid "GitHub’s answer could not be read"
+msgstr "Die Antwort von GitHub konnte nicht gelesen werden"
+
+#: src/bz-github-apps.c:590
+msgid "This repository has no releases"
+msgstr "Dieses Repository hat keine Veröffentlichungen"
+
+#: src/bz-github-apps.c:593
+msgid "This repository’s releases have nothing that runs on this computer"
+msgstr ""
+"Die Veröffentlichungen dieses Repositorys enthalten nichts, was auf diesem "
+"Rechner läuft"
+
+#: src/bz-github-apps.c:614
+msgid "There is no such repository on GitHub"
+msgstr "Ein solches Repository gibt es auf GitHub nicht"
+
+#: src/bz-github-apps.c:620
+msgid ""
+"GitHub is not answering this computer for now (it answers 60 times an hour):"
+" try again later"
+msgstr ""
+"GitHub antwortet diesem Rechner im Moment nicht (es antwortet 60-mal pro "
+"Stunde): Versuchen Sie es später erneut"
+
+#: src/bz-github-apps.c:625
+#, c-format
+msgid "GitHub answered %u"
+msgstr "GitHub antwortete %u"
+
+#: src/bz-github-apps.c:981
+msgid "Copying"
+msgstr "Kopieren"
+
+#: src/bz-github-apps.c:1006 src/bz-pacman-instance.c:4012
+#: src/bz-pacman-instance.c:4123
+msgid "Downloading"
+msgstr "Herunterladen"
+
+#: src/bz-github-apps.c:1084
+#, c-format
+msgid "%s took too long"
+msgstr "%s hat zu lange gedauert"
+
+#: src/bz-github-apps.c:1100
+#, c-format
+msgid "%s failed: %s"
+msgstr "%s fehlgeschlagen: %s"
+
+#: src/bz-github-apps.c:1355 src/bz-github-apps.c:1618
+#, c-format
+msgid "%s is in your Applications folder already"
+msgstr "%s ist bereits in Ihrem Anwendungsordner"
+
+#: src/bz-github-apps.c:1443
+msgid "Could not read the package’s name"
+msgstr "Der Name des Pakets konnte nicht gelesen werden"
+
+#: src/bz-github-apps.c:1469
+msgid "This system’s packages can’t be installed here"
+msgstr "Die Pakete dieses Systems können hier nicht installiert werden"
+
+#: src/bz-github-apps.c:1512 src/bz-github-apps.c:2372
+#: src/bz-github-apps.c:2621 src/bz-pacman-instance.c:3806
+#: src/bz-pacman-instance.c:3815 src/bz-pacman-instance.c:4181
+#: src/bz-pacman-instance.c:4395
+msgid "Installing"
+msgstr "Wird installiert"
+
+#: src/bz-github-apps.c:1681
+#, c-format
+msgid "There is no program in %s"
+msgstr "In %s gibt es kein Programm"
+
+#: src/bz-github-apps.c:2152
+msgid ""
+"Windows programs need Bottles or Wine: install one of them, then try again"
+msgstr ""
+"Windows-Programme benötigen Bottles oder Wine: Installieren Sie eines davon "
+"und versuchen Sie es erneut"
+
+#: src/bz-github-apps.c:2184
+#, c-format
+msgid "There is a Wine container called %s already"
+msgstr "Es gibt bereits einen Wine-Container namens %s"
+
+#: src/bz-github-apps.c:2188
+msgid "Setting Up Wine"
+msgstr "Wine wird eingerichtet"
+
+#: src/bz-github-apps.c:2206
+#, c-format
+msgid "Bottles did not make the bottle %s"
+msgstr "Bottles hat die Flasche %s nicht erstellt"
+
+#: src/bz-github-apps.c:2230
+msgid "Setting Up Wine for Games"
+msgstr "Wine wird für Spiele eingerichtet"
+
+#: src/bz-github-apps.c:2271
+msgid "Waiting for the Installer"
+msgstr "Warten auf das Installationsprogramm"
+
+#: src/bz-github-apps.c:2293
+msgid "Finding the Program"
+msgstr "Programm wird gesucht"
+
+#: src/bz-github-apps.c:2361
+msgid "The installer put no program in the Wine container (was it cancelled?)"
+msgstr ""
+"Das Installationsprogramm hat kein Programm in den Wine-Container gelegt "
+"(wurde es abgebrochen?)"
+
+#: src/bz-github-apps.c:2403
+#, c-format
+msgid "There is no Windows program in %s"
+msgstr "In %s gibt es kein Windows-Programm"
+
+#: src/bz-github-apps.c:2601
+msgid "The new release’s file is of another kind"
+msgstr "Die Datei der neuen Veröffentlichung ist von einer anderen Art"
+
+#: src/bz-github-apps.c:2654
+msgid "This file can’t be installed"
+msgstr "Diese Datei kann nicht installiert werden"
+
+#: src/bz-github-apps.c:2689 src/bz-pacman-entry.c:686
+#: src/bz-pacman-entry.c:711
+#, c-format
+msgid "%s has no app to open"
+msgstr "%s hat keine App zum Öffnen"
+
+#: src/bz-github-apps.c:2752
+#, c-format
+msgid "%s is not in your Applications folder"
+msgstr "%s ist nicht in Ihrem Anwendungsordner"
+
+#: src/bz-github-apps.c:2768
+#, c-format
+msgid "%s is not a Wine container Flamingo Store made"
+msgstr "%s ist kein Wine-Container, den Flamingo Store erstellt hat"
+
+#: src/bz-github-apps.c:2773
+#, c-format
+msgid "%s could not be removed"
+msgstr "%s konnte nicht entfernt werden"
+
+#: src/bz-github-install-dialog.c:86
+msgid "One file in your Applications folder, with a menu entry"
+msgstr "Eine Datei in Ihrem Anwendungsordner, mit einem Menüeintrag"
+
+#: src/bz-github-install-dialog.c:88
+msgid "Installed for you as a Flatpak app"
+msgstr "Für Sie als Flatpak-App installiert"
+
+#: src/bz-github-install-dialog.c:90
+msgid "Installed with your system’s other packages: asks for your password"
+msgstr ""
+"Mit den anderen Paketen Ihres Systems installiert: fragt nach Ihrem Passwort"
+
+#: src/bz-github-install-dialog.c:92
+msgid "Unpacked into a folder in your Applications folder, with a menu entry"
+msgstr ""
+"In einen Ordner in Ihrem Anwendungsordner entpackt, mit einem Menüeintrag"
+
+#: src/bz-github-install-dialog.c:94
+msgid ""
+"Another system’s package, installed in a Distrobox container of that system,"
+" with a menu entry; the container is made the first time, which takes a few "
+"minutes"
+msgstr ""
+"Das Paket eines anderen Systems, installiert in einem Distrobox-Container "
+"dieses Systems, mit einem Menüeintrag; der Container wird beim ersten Mal "
+"erstellt, was einige Minuten dauert"
+
+#: src/bz-github-install-dialog.c:101
+msgid "Needs Bottles or Wine: install one of them first"
+msgstr "Benötigt Bottles oder Wine: Installieren Sie zuerst eines davon"
+
+#: src/bz-github-install-dialog.c:103
+msgid "Runs with Wine in a container of its own, with a menu entry"
+msgstr "Läuft mit Wine in einem eigenen Container, mit einem Menüeintrag"
+
+#: src/bz-github-install-dialog.c:104
+msgid "Runs in a bottle of its own in Bottles, with a menu entry"
+msgstr "Läuft in einer eigenen Flasche in Bottles, mit einem Menüeintrag"
+
+#: src/bz-github-install-dialog.c:226
+#, c-format
+msgid "%s, a prerelease"
+msgstr "%s, eine Vorabversion"
+
+#: src/bz-github-install-dialog.c:239
+#, c-format
+msgid "%s, %s"
+msgstr "%s, %s"
+
+#: src/bz-github-install-dialog.c:240
+msgid "unknown version"
+msgstr "unbekannte Version"
+
+#: src/bz-github-install-dialog.c:245 src/bz-github-install-dialog.c:663
+msgid "Follow Prereleases"
+msgstr "Vorabversionen folgen"
+
+#: src/bz-github-install-dialog.c:246 src/bz-github-install-dialog.c:664
+msgid "Updates to betas and release candidates too"
+msgstr "Auch auf Betas und Release-Kandidaten aktualisieren"
+
+#: src/bz-github-install-dialog.c:306
+msgid "Reinstall"
+msgstr "Neu installieren"
+
+#: src/bz-github-install-dialog.c:306 src/bz-github-install-dialog.c:649
+#: src/bz-github-install-dialog.c:716 src/bz-github-install-dialog.c:724
+#: src/bz-world-map.c:604
+msgid "Install"
+msgid_plural "Installs"
+msgstr[0] "Installation"
+msgstr[1] "Installationen"
+
+#: src/bz-github-install-dialog.c:356
+msgid ""
+"That is not a GitHub repository’s address: it looks like "
+"github.com/owner/name"
+msgstr ""
+"Das ist keine Adresse eines GitHub-Repositorys: Sie sieht aus wie "
+"github.com/besitzer/name"
+
+#: src/bz-github-install-dialog.c:397
+msgid "That file is not on this computer"
+msgstr "Diese Datei ist nicht auf diesem Rechner"
+
+#: src/bz-github-install-dialog.c:445
+msgid "Apps and Packages"
+msgstr "Apps und Pakete"
+
+#: src/bz-github-install-dialog.c:448
+msgid "All Files"
+msgstr "Alle Dateien"
+
+#: src/bz-github-install-dialog.c:452
+msgid "Choose a File to Install"
+msgstr "Eine zu installierende Datei wählen"
+
+#: src/bz-github-install-dialog.c:511
+msgid ""
+"It gets a Wine container of its own, in Flamingo Store’s folder, and a menu "
+"entry. If it has an installer, go through it as on Windows: Flamingo Store "
+"waits for it to finish"
+msgstr ""
+"Es erhält einen eigenen Wine-Container im Ordner von Flamingo Store und "
+"einen Menüeintrag. Wenn es ein Installationsprogramm hat, gehen Sie es wie "
+"unter Windows durch: Flamingo Store wartet, bis es fertig ist"
+
+#: src/bz-github-install-dialog.c:513
+msgid ""
+"It gets a bottle of its own in Bottles, and a menu entry. If it has an "
+"installer, go through it as on Windows: Flamingo Store waits for it to "
+"finish"
+msgstr ""
+"Es erhält eine eigene Flasche in Bottles und einen Menüeintrag. Wenn es ein "
+"Installationsprogramm hat, gehen Sie es wie unter Windows durch: Flamingo "
+"Store wartet, bis es fertig ist"
+
+#: src/bz-github-install-dialog.c:549
+msgid "Program"
+msgstr "Programm"
+
+#: src/bz-github-install-dialog.c:549
+msgid "An app or a tool"
+msgstr "Eine App oder ein Werkzeug"
+
+#: src/bz-github-install-dialog.c:550
+msgid "Game"
+msgstr "Spiel"
+
+#: src/bz-github-install-dialog.c:550
+msgid ""
+"Set up for games: DirectX through Vulkan (DXVK and VKD3D), and GameMode "
+"where it is"
+msgstr ""
+"Für Spiele eingerichtet: DirectX über Vulkan (DXVK und VKD3D) und GameMode, "
+"wo vorhanden"
+
+#: src/bz-github-install-dialog.c:554
+msgid "Is It a Program or a Game?"
+msgstr "Ist es ein Programm oder ein Spiel?"
+
+#: src/bz-github-install-dialog.c:653
+msgid "Install from Repository"
+msgstr "Aus Repository installieren"
+
+#: src/bz-github-install-dialog.c:655
+msgid "An app from a GitHub repository’s releases, kept up to date from them"
+msgstr ""
+"Eine App aus den Veröffentlichungen eines GitHub-Repositorys, mit ihnen "
+"aktuell gehalten"
+
+#: src/bz-github-install-dialog.c:657
+msgid "Repository"
+msgstr "Repository"
+
+#: src/bz-github-install-dialog.c:668
+msgid "Look Up"
+msgstr "Nachschlagen"
+
+#: src/bz-github-install-dialog.c:693
+msgid "Install Local"
+msgstr "Lokal installieren"
+
+#: src/bz-github-install-dialog.c:695
+msgid ""
+"An AppImage, a package, an archive or a Windows program on this computer. "
+"You can also drop one on the window"
+msgstr ""
+"Ein AppImage, ein Paket, ein Archiv oder ein Windows-Programm auf diesem "
+"Rechner. Sie können es auch auf das Fenster ziehen"
+
+#: src/bz-github-install-dialog.c:698
+msgid "Choose File…"
+msgstr "Datei wählen …"
 
 #: src/bz-hardware-support-dialog.blp:7 src/bz-hardware-support-dialog.blp:31
 msgid "Hardware Support"
@@ -1830,7 +2284,7 @@ msgstr "Funktioniert gut auf großen Bildschirmen"
 #: src/bz-hardware-support-dialog.c:201
 #, c-format
 msgid "%s works best on specific hardware"
-msgstr ""
+msgstr "%s funktioniert am besten mit bestimmter Hardware"
 
 #: src/bz-hardware-support-dialog.c:209
 #, c-format
@@ -1838,123 +2292,196 @@ msgid "%s works on most devices"
 msgstr "%s funktioniert auf den meisten Geräten"
 
 #: src/bz-inspector.blp:23
-#, fuzzy
 msgid "Inspector Menu"
-msgstr "Eintragsinspektor"
+msgstr "Inspektor-Menü"
 
 #: src/bz-install-controls.blp:58
+msgid "Choose Where to Install From"
+msgstr "Bezugsquelle wählen"
+
+#: src/bz-install-controls.blp:106
 msgid "_Open"
 msgstr "_Öffnen"
 
-#: src/bz-install-controls.blp:73 src/bz-install-controls.blp:128
+#: src/bz-install-controls.blp:134 src/bz-install-controls.blp:189
 msgid "Uninstall Application"
 msgstr "App deinstallieren"
 
-#: src/bz-install-controls.blp:83 src/bz-transaction-dialog.c:230
+#: src/bz-install-controls.blp:144 src/bz-transaction-dialog.c:232
 msgid "_Remove"
 msgstr "_Entfernen"
 
-#: src/bz-install-controls.blp:115 src/bz-updates-card.c:168
-#: src/bz-updates-card.c:187
+#: src/bz-install-controls.blp:176 src/bz-updates-card.c:171
+#: src/bz-updates-card.c:190 src/bz-updates-card.c:291
 msgid "Update"
 msgstr "Aktualisieren"
 
-#: src/bz-install-controls.blp:138 src/bz-installed-tile.blp:109
+#: src/bz-install-controls.blp:199 src/bz-installed-tile.blp:109
 msgid "Remove"
 msgstr "Entfernen"
 
-#: src/bz-install-controls.c:638
-#, fuzzy, c-format
+#: src/bz-install-controls.c:236
+#, c-format
+msgid "Via %s"
+msgstr "Über %s"
+
+#: src/bz-install-controls.c:329
+msgid "Flatpak"
+msgstr "Flatpak"
+
+#: src/bz-install-controls.c:331
+#, c-format
+msgid "Flatpak from %s"
+msgstr "Flatpak von %s"
+
+#: src/bz-install-controls.c:342
+msgid "From GitHub"
+msgstr "Von GitHub"
+
+#: src/bz-install-controls.c:350
+#, c-format
+msgid "%s Package in a Container, from a File"
+msgstr "%s-Paket in einem Container, aus einer Datei"
+
+#: src/bz-install-controls.c:352
+#, c-format
+msgid "%s Package in a Container, from GitHub"
+msgstr "%s-Paket in einem Container, von GitHub"
+
+#: src/bz-install-controls.c:357
+msgid "Windows Application in Wine, from a File"
+msgstr "Windows-Anwendung in Wine, aus einer Datei"
+
+#: src/bz-install-controls.c:358
+msgid "Windows Application in Bottles, from a File"
+msgstr "Windows-Anwendung in Bottles, aus einer Datei"
+
+#: src/bz-install-controls.c:360
+#, c-format
+msgid "%s, from a File"
+msgstr "%s, aus einer Datei"
+
+#: src/bz-install-controls.c:364
+msgid "Windows Application in Wine, from GitHub"
+msgstr "Windows-Anwendung in Wine, von GitHub"
+
+#: src/bz-install-controls.c:365
+msgid "Windows Application in Bottles, from GitHub"
+msgstr "Windows-Anwendung in Bottles, von GitHub"
+
+#: src/bz-install-controls.c:367
+#, c-format
+msgid "%s from GitHub"
+msgstr "%s von GitHub"
+
+#: src/bz-install-controls.c:372
+msgid "Installed by Hand"
+msgstr "Von Hand installiert"
+
+#: src/bz-install-controls.c:374
+msgid "Package, from a File"
+msgstr "Paket, aus einer Datei"
+
+#: src/bz-install-controls.c:380
+#, c-format
+msgid "AUR Package, %s"
+msgstr "AUR-Paket, %s"
+
+#: src/bz-install-controls.c:380
+msgid "AUR Package"
+msgstr "AUR-Paket"
+
+#: src/bz-install-controls.c:383
+#, c-format
+msgid "System Package from %s"
+msgstr "Systempaket von %s"
+
+#: src/bz-install-controls.c:1036
+#, c-format
 msgid "Install %s from %s"
-msgstr "%s installieren?"
+msgstr "%s von %s installieren"
 
-#: src/bz-install-controls.c:640
-#, fuzzy, c-format
+#: src/bz-install-controls.c:1038
+#, c-format
 msgid "Install %s"
-msgstr "%s installieren?"
-
-#: src/bz-install-controls.wdgt:32
-msgctxt "Install Controls"
-msgid "Cancel"
-msgstr "Abbrechen"
-
-#: src/bz-install-controls.wdgt:35
-msgctxt "Install Controls"
-msgid "Cancelling"
-msgstr "Wird abgebrochen"
+msgstr "%s installieren"
 
 #: src/bz-installed-tile.blp:80
 msgid "Donate"
 msgstr "Spenden"
 
-#: src/bz-library-page.blp:17
+#: src/bz-library-page.blp:21
 msgid "Search installed apps"
 msgstr "Installierte Apps anzeigen"
 
-#: src/bz-library-page.blp:32
+#: src/bz-library-page.blp:37
 msgid "No Apps Found"
 msgstr "Keine Apps gefunden"
 
-#: src/bz-library-page.blp:49
+#: src/bz-library-page.blp:45 src/bz-window.blp:157
+msgid "Install…"
+msgstr "Installieren …"
+
+#: src/bz-library-page.blp:64
 msgid "Search Store Instead"
 msgstr "Stattdessen im Marktplatz suchen"
 
-#: src/bz-library-page.blp:86
+#: src/bz-library-page.blp:101
 msgid "Pending Updates"
 msgstr "Anstehende Aktualisierungen"
 
-#: src/bz-library-page.blp:113
+#: src/bz-library-page.blp:128
 msgid "Downloads"
 msgstr "Downloads"
 
-#: src/bz-library-page.blp:156
+#: src/bz-library-page.blp:171
 msgid "Recently Uninstalled"
 msgstr "Kürzlich deinstalliert"
 
-#: src/bz-library-page.blp:207
+#: src/bz-library-page.blp:222
 msgid "Clear Finished Tasks"
 msgstr "Abgeschlossene Aufgaben löschen"
 
-#: src/bz-library-page.blp:234
+#: src/bz-library-page.blp:249
 msgid "Sort Options"
 msgstr "Sortierungsoptionen"
 
-#: src/bz-library-page.blp:293
+#: src/bz-library-page.blp:308
 msgid "Sort By"
 msgstr "Sortieren nach"
 
-#: src/bz-library-page.blp:307
+#: src/bz-library-page.blp:322
 msgid "Name"
 msgstr "Name"
 
-#: src/bz-library-page.blp:313
+#: src/bz-library-page.blp:328
 msgid "Size"
 msgstr "Größe"
 
-#: src/bz-library-page.c:181
+#: src/bz-library-page.c:182
 #, c-format
 msgid "No matches found for \"%s\" in the list of installed apps"
 msgstr "Keine Treffer für \"%s\" in den installierten Apps gefunden"
 
-#: src/bz-library-page.c:194 src/bz-updates-card.c:437
+#: src/bz-library-page.c:195 src/bz-updates-card.c:526
 #, c-format
 msgid "%u Available Update"
 msgid_plural "%u Available Updates"
 msgstr[0] "%u verfügbare Aktualisierung"
 msgstr[1] "%u verfügbare Aktualisierungen"
 
-#: src/bz-library-page.c:204
+#: src/bz-library-page.c:205
 #, c-format
 msgid "%u Installed App"
 msgid_plural "%u Installed Apps"
 msgstr[0] "%u installierte App"
 msgstr[1] "%u installierte Apps"
 
-#: src/bz-library-page.c:629 src/bz-search-page.c:786
+#: src/bz-library-page.c:639 src/bz-search-page.c:816
 msgid "No applications found"
 msgstr "Keine Apps gefunden"
 
-#: src/bz-library-page.c:629 src/bz-search-page.c:788
+#: src/bz-library-page.c:639 src/bz-search-page.c:818
 #, c-format
 msgid "One application found"
 msgid_plural "%u applications found"
@@ -1991,8 +2518,7 @@ msgid ""
 "\n"
 "You can participate and help make it even better."
 msgstr ""
-"Diese App wird frei zugänglich von einer internationalen Gemeinschaft "
-"entwickelt.\n"
+"Diese App wird frei zugänglich von einer internationalen Gemeinschaft entwickelt.\n"
 "\n"
 "Auch Sie können dazu beitragen, diese App noch besser zu machen."
 
@@ -2003,40 +2529,34 @@ msgstr "Die Lizenz dieser App ist nicht bekannt"
 #: src/bz-license-dialog.c:212
 #, c-format
 msgid ""
-"This app is developed in the open by an international community, and "
-"released under the %s license.\n"
+"This app is developed in the open by an international community, and released under the %s license.\n"
 "\n"
 "You can participate and help make it even better."
 msgstr ""
-"Diese App wird frei zugänglich von einer internationalen Gemeinschaft "
-"entwickelt und unter der %s Lizenz bereitgestellt.\n"
+"Diese App wird frei zugänglich von einer internationalen Gemeinschaft entwickelt und unter der %s Lizenz bereitgestellt.\n"
 "\n"
 "Auch Sie können dazu beitragen, diese App noch besser zu machen."
 
 #: src/bz-license-dialog.c:220
-#, fuzzy
 msgid ""
-"This app is not developed in the open, so only its developers know how it "
-"works. It may be insecure in ways that are hard to detect, and it may change "
-"without oversight.\n"
+"This app is not developed in the open, so only its developers know how it works. It may be insecure in ways that are hard to detect, and it may change without oversight.\n"
 "\n"
 "You may or may not be able to contribute to this app."
 msgstr ""
-"Diese App wird nicht öffentlich zugänglich entwickelt. Sie kann dadurch "
-"Sicherheitslücken enthalten, die schwerer zu Entdecken sind.\n"
+"Diese App wird nicht offen entwickelt, daher wissen nur ihre Entwickler, wie sie funktioniert. Sie könnte auf schwer erkennbare Weise unsicher sein und sich ohne Aufsicht ändern.\n"
 "\n"
-"Sie können möglicherweise dennoch zur Entwicklung dieser App beitragen."
+"Möglicherweise können Sie zu dieser App nicht beitragen."
 
 #: src/bz-license-dialog.c:226
-#, fuzzy, c-format
+#, c-format
 msgid ""
 "This app is developed under the special license %s.\n"
 "\n"
 "You may or may not be able to contribute to this app."
 msgstr ""
-"Diese App wird unter Nutzung einer speziellen %s Lizenz entwickelt.\n"
+"Diese App wird unter der besonderen Lizenz %s entwickelt.\n"
 "\n"
-"Sie können möglicherweise dennoch zur Entwicklung dieser App beitragen."
+"Möglicherweise können Sie zu dieser App nicht beitragen."
 
 #: src/bz-license-dialog.c:345 src/bz-license-dialog.c:364
 #: src/bz-safety-dialog.blp:103
@@ -2054,6 +2574,7 @@ msgstr "Leider ist ein Fehler aufgetreten"
 #: src/bz-login-page.blp:46
 msgid "Log in to sync your favorited apps across devices"
 msgstr ""
+"Melden Sie sich an, um Ihre Lieblings-Apps zwischen Geräten abzugleichen"
 
 #: src/bz-login-page.blp:113
 msgid "Finish"
@@ -2064,15 +2585,21 @@ msgstr "Fertigstellen"
 msgid "Hello, %s!"
 msgstr "Hallo %s!"
 
+#: src/bz-metainfo-preview-page.blp:5 src/bz-metainfo-preview-page.blp:49
+msgid "Metainfo Preview"
+msgstr "Metainfo-Vorschau"
+
 #: src/bz-metainfo-preview.c:105
 msgid "Add Icon to Metainfo Preview?"
-msgstr ""
+msgstr "Symbol zur Metainfo-Vorschau hinzufügen?"
 
 #: src/bz-metainfo-preview.c:108
 msgid ""
 "Metainfo files don't include app icons by themselves. Would you like to "
 "select one manually?"
 msgstr ""
+"Metainfo-Dateien enthalten selbst keine App-Symbole. Möchten Sie eines "
+"manuell auswählen?"
 
 #: src/bz-metainfo-preview.c:111
 msgid "Skip"
@@ -2086,6 +2613,174 @@ msgstr "Symbol auswählen"
 msgid "Image Files"
 msgstr "Bilddateien"
 
+#: src/bz-pacman-entry.c:281
+#, c-format
+msgid "%s → %s"
+msgstr "%s → %s"
+
+#: src/bz-pacman-entry.c:338
+msgid "Git"
+msgstr "Git"
+
+#: src/bz-pacman-entry.c:339
+msgid "Binary"
+msgstr "Binärdatei"
+
+#: src/bz-pacman-entry.c:341
+msgid "Nightly"
+msgstr "Nightly"
+
+#: src/bz-pacman-entry.c:342
+msgid "Beta"
+msgstr "Beta"
+
+#: src/bz-pacman-entry.c:343
+msgid "Development"
+msgstr "Entwicklung"
+
+#: src/bz-pacman-entry.c:626
+#, c-format
+msgid "%s is no longer in the menu"
+msgstr "%s ist nicht mehr im Menü"
+
+#: src/bz-pacman-entry.c:650 src/bz-pacman-instance.c:4170
+#, c-format
+msgid "%s is not installed"
+msgstr "%s ist nicht installiert"
+
+#: src/bz-pacman-instance.c:1790
+msgid "An AppImage in your Applications folder"
+msgstr "Ein AppImage in Ihrem Anwendungsordner"
+
+#: src/bz-pacman-instance.c:1836
+msgid "Installed from a file on this computer"
+msgstr "Aus einer Datei auf diesem Rechner installiert"
+
+#: src/bz-pacman-instance.c:1837
+#, c-format
+msgid "%s’s %s, from GitHub"
+msgstr "%2$s von %1$s, von GitHub"
+
+#: src/bz-pacman-instance.c:2375
+msgid "An app installed by hand"
+msgstr "Eine von Hand installierte App"
+
+#: src/bz-pacman-instance.c:3111
+#, c-format
+msgid "APT (%s)"
+msgstr "APT (%s)"
+
+#: src/bz-pacman-instance.c:3115
+#, c-format
+msgid "DNF (%s)"
+msgstr "DNF (%s)"
+
+#: src/bz-pacman-instance.c:3119
+#, c-format
+msgid "Zypper (%s)"
+msgstr "Zypper (%s)"
+
+#: src/bz-pacman-instance.c:3144
+#, c-format
+msgid "Pacman (%s)"
+msgstr "Pacman (%s)"
+
+#: src/bz-pacman-instance.c:3156
+msgid "AUR"
+msgstr "AUR"
+
+#: src/bz-pacman-instance.c:3505
+#, c-format
+msgid "%s is an AppImage: open it in Files to install it"
+msgstr "%s ist ein AppImage: Öffnen Sie es in Dateien, um es zu installieren"
+
+#: src/bz-pacman-instance.c:3511 src/bz-pacman-instance.c:4382
+#, c-format
+msgid "%s was installed by hand: update or remove it the way it was installed"
+msgstr ""
+"%s wurde von Hand installiert: Aktualisieren oder entfernen Sie es auf "
+"dieselbe Weise, wie es installiert wurde"
+
+#: src/bz-pacman-instance.c:3521
+#, c-format
+msgid ""
+"Updating %s from the AUR needs its new build files reviewed, which Flamingo "
+"Store cannot do from here yet"
+msgstr ""
+"Zum Aktualisieren von %s aus dem AUR müssen seine neuen Build-Dateien "
+"geprüft werden, was Flamingo Store von hier aus noch nicht kann"
+
+#: src/bz-pacman-instance.c:3563
+#, c-format
+msgid "Building failed: %s"
+msgstr "Bauen fehlgeschlagen: %s"
+
+#: src/bz-pacman-instance.c:3611
+#, c-format
+msgid "The build made no package named %s"
+msgstr "Der Build hat kein Paket namens %s erzeugt"
+
+#: src/bz-pacman-instance.c:3643
+#, c-format
+msgid "The build in %s made no package"
+msgstr "Der Build in %s hat kein Paket erzeugt"
+
+#: src/bz-pacman-instance.c:3667 src/bz-pacman-instance.c:3715
+#, c-format
+msgid "The build script of %s changed after it was reviewed"
+msgstr "Das Build-Skript von %s wurde nach der Prüfung geändert"
+
+#: src/bz-pacman-instance.c:3702
+#, c-format
+msgid ""
+"%s comes from the AUR: its build files have to be reviewed before it is "
+"built"
+msgstr ""
+"%s stammt aus dem AUR: Seine Build-Dateien müssen vor dem Bauen geprüft "
+"werden"
+
+#: src/bz-pacman-instance.c:3741 src/bz-pacman-instance.c:3751
+msgid "Installing dependencies"
+msgstr "Abhängigkeiten werden installiert"
+
+#: src/bz-pacman-instance.c:3761
+#, c-format
+msgid "Building %s"
+msgstr "%s wird gebaut"
+
+#: src/bz-pacman-instance.c:3792 src/bz-pacman-instance.c:3795
+msgid "Building"
+msgstr "Bauen"
+
+#: src/bz-pacman-instance.c:3895 src/bz-pacman-instance.c:3901
+#: src/bz-pacman-instance.c:3949 src/bz-pacman-instance.c:4168
+#: src/bz-pacman-instance.c:4400
+msgid "Removing"
+msgstr "Wird entfernt"
+
+#: src/bz-pacman-instance.c:3956
+#, c-format
+msgid "Could not delete %s: %s"
+msgstr "%s konnte nicht gelöscht werden: %s"
+
+#: src/bz-pacman-instance.c:4044 src/bz-pacman-instance.c:4181
+#: src/bz-pacman-instance.c:4397
+msgid "Updating"
+msgstr "Aktualisieren"
+
+#: src/bz-pacman-instance.c:4062
+#, c-format
+msgid "%s is up to date"
+msgstr "%s ist aktuell"
+
+#: src/bz-pacman-instance.c:4218
+msgid "The release’s file is no longer there"
+msgstr "Die Datei der Veröffentlichung ist nicht mehr vorhanden"
+
+#: src/bz-pacman-instance.c:4219
+msgid "The newest release has no file of this kind"
+msgstr "Die neueste Veröffentlichung hat keine Datei dieser Art"
+
 #: src/bz-preferences-dialog.blp:19
 msgid "Preferences"
 msgstr "Einstellungen"
@@ -2093,8 +2788,11 @@ msgstr "Einstellungen"
 #: src/bz-preferences-dialog.blp:25
 msgid "Network connection is metered — automatic store data refresh is paused"
 msgstr ""
+"Die Netzwerkverbindung ist getaktet – die automatische Aktualisierung der "
+"Store-Daten ist pausiert"
 
-#: src/bz-preferences-dialog.blp:26 src/bz-window.blp:236 src/bz-window.blp:247
+#: src/bz-preferences-dialog.blp:26 src/bz-window.blp:242
+#: src/bz-window.blp:253
 msgid "Refresh Manually"
 msgstr "Manuell aktualisieren"
 
@@ -2107,30 +2805,33 @@ msgid ""
 "Auto-updates will pause on metered networks or when power saving is on to "
 "save data and battery."
 msgstr ""
+"Automatische Aktualisierungen pausieren in getakteten Netzwerken oder im "
+"Energiesparmodus, um Daten und Akku zu sparen."
 
 #: src/bz-preferences-dialog.blp:36
 msgid "_Automatic"
-msgstr ""
+msgstr "_Automatisch"
 
 #: src/bz-preferences-dialog.blp:37
 msgid "Automatically check for and download app updates"
-msgstr ""
+msgstr "Automatisch nach App-Aktualisierungen suchen und sie herunterladen"
 
 #: src/bz-preferences-dialog.blp:49
 msgid "_Manual"
-msgstr ""
+msgstr "_Manuell"
 
 #: src/bz-preferences-dialog.blp:50
 msgid "Checking for and downloading app updates must be done manually"
 msgstr ""
+"App-Aktualisierungen müssen manuell gesucht und heruntergeladen werden"
 
 #: src/bz-preferences-dialog.blp:69
 msgid "Automatic Update _Notifications"
-msgstr ""
+msgstr "_Benachrichtigungen über automatische Aktualisierungen"
 
 #: src/bz-preferences-dialog.blp:70
 msgid "Notify when updates have been automatically installed"
-msgstr ""
+msgstr "Benachrichtigen, wenn Aktualisierungen automatisch installiert wurden"
 
 #: src/bz-preferences-dialog.blp:75
 msgid "Content Filters"
@@ -2146,15 +2847,14 @@ msgstr ""
 "Proprietäre Apps beim Durchsuchen und in den Suchergebnissen ausblenden"
 
 #: src/bz-preferences-dialog.blp:84
-#, fuzzy
 msgid "F_lathub Results Only"
-msgstr "Nur Flathub Ergebnisse"
+msgstr "Nur F_lathub-Ergebnisse"
 
 #: src/bz-preferences-dialog.blp:85
-#, fuzzy
 msgid "Limit search and browse results to apps only available on Flathub"
 msgstr ""
-"Suchergebnisse und Inhalte auf nur in Flathub verfügbare Apps beschränken"
+"Such- und Stöberergebnisse auf Apps beschränken, die nur auf Flathub "
+"verfügbar sind"
 
 #: src/bz-preferences-dialog.blp:90
 msgid "_Verified Results Only"
@@ -2165,111 +2865,151 @@ msgid "Hide results that are not verified on Flathub"
 msgstr "Apps ausschließen, die nicht von Flathub verifiziert wurden"
 
 #: src/bz-preferences-dialog.blp:96
-#, fuzzy
-msgid "Hide _End-of-Life Apps"
-msgstr "Veraltete Apps ausblenden"
+msgid "_Prefer Flatpak"
+msgstr "_Flatpak bevorzugen"
 
 #: src/bz-preferences-dialog.blp:97
+msgid ""
+"When an app is available from several sources, choose its Flatpak first"
+msgstr ""
+"Wenn eine App aus mehreren Quellen verfügbar ist, zuerst ihr Flatpak wählen"
+
+#: src/bz-preferences-dialog.blp:102
+msgid "AUR _Support"
+msgstr "AUR-_Unterstützung"
+
+#: src/bz-preferences-dialog.blp:103
+msgid ""
+"Build and install AUR packages in an Arch Linux container with Distrobox, "
+"their apps added to your menu"
+msgstr ""
+"AUR-Pakete in einem Arch-Linux-Container mit Distrobox bauen und "
+"installieren, ihre Apps werden Ihrem Menü hinzugefügt"
+
+#: src/bz-preferences-dialog.blp:108
+msgid "_AUR Apps Only"
+msgstr "Nur _AUR-Apps"
+
+#: src/bz-preferences-dialog.blp:109
+msgid ""
+"Hide AUR packages without a graphical interface, such as command-line tools "
+"and libraries"
+msgstr ""
+"AUR-Pakete ohne grafische Oberfläche ausblenden, etwa Befehlszeilenwerkzeuge"
+" und Bibliotheken"
+
+#: src/bz-preferences-dialog.blp:114
+msgid "Hide _End-of-Life Apps"
+msgstr "Apps ohne Unterstützung _ausblenden"
+
+#: src/bz-preferences-dialog.blp:115
 msgid "Hide apps which are no longer supported by their developers"
 msgstr "Apps ausschließen, die nicht mehr aktiv weiterentwickelt werden"
 
-#: src/bz-preferences-dialog.blp:103
+#: src/bz-preferences-dialog.blp:121
 msgid "Progress Bar Theme"
 msgstr "Fortschrittsbalken-Design"
 
-#: src/bz-preferences-dialog.c:42
+#: src/bz-preferences-dialog.c:44
 msgid "Accent Color"
 msgstr "Akzentfarbe"
 
-#: src/bz-preferences-dialog.c:43
+#: src/bz-preferences-dialog.c:45
 msgid "Pride Colors"
 msgstr "Pride-Farben"
 
-#: src/bz-preferences-dialog.c:44
+#: src/bz-preferences-dialog.c:46
 msgid "Lesbian Pride Colors"
 msgstr "Lesbian Pride-Farben"
 
-#: src/bz-preferences-dialog.c:45
+#: src/bz-preferences-dialog.c:47
 msgid "Male Homosexual Pride Colors"
 msgstr "Gay Pride-Farben"
 
-#: src/bz-preferences-dialog.c:46
+#: src/bz-preferences-dialog.c:48
 msgid "Transgender Pride Colors"
 msgstr "Transgender Pride-Farben"
 
-#: src/bz-preferences-dialog.c:47
+#: src/bz-preferences-dialog.c:49
 msgid "Nonbinary Pride Colors"
 msgstr "Nichtbinäre Pride-Farben"
 
-#: src/bz-preferences-dialog.c:48
+#: src/bz-preferences-dialog.c:50
 msgid "Bisexual Pride Colors"
 msgstr "Bisexuelle Pride-Farben"
 
-#: src/bz-preferences-dialog.c:49
+#: src/bz-preferences-dialog.c:51
 msgid "Asexual Pride Colors"
 msgstr "Asexuelle Pride-Farben"
 
-#: src/bz-preferences-dialog.c:50
+#: src/bz-preferences-dialog.c:52
 msgid "Pansexual Pride Colors"
 msgstr "Pansexuelle Pride-Farben"
 
-#: src/bz-preferences-dialog.c:51
+#: src/bz-preferences-dialog.c:53
 msgid "Aromantic Pride Colors"
 msgstr "Aromantische Pride-Farben"
 
-#: src/bz-preferences-dialog.c:52
+#: src/bz-preferences-dialog.c:54
 msgid "Genderfluid Pride Colors"
 msgstr "Genderfluide Pride-Farben"
 
-#: src/bz-preferences-dialog.c:53
+#: src/bz-preferences-dialog.c:55
 msgid "Polysexual Pride Colors"
 msgstr "Polysexuelle Pride-Farben"
 
-#: src/bz-preferences-dialog.c:54
+#: src/bz-preferences-dialog.c:56
 msgid "Omnisexual Pride Colors"
 msgstr "Omnisexuelle Pride-Farben"
 
-#: src/bz-preferences-dialog.c:55
+#: src/bz-preferences-dialog.c:57
 msgid "Aroace Pride Colors"
 msgstr "Aroace Pride-Farben"
 
-#: src/bz-preferences-dialog.c:56
+#: src/bz-preferences-dialog.c:58
 msgid "Agender Pride Colors"
 msgstr "Agender Pride-Farben"
 
-#: src/bz-preferences-dialog.c:57
+#: src/bz-preferences-dialog.c:59
 msgid "Genderqueer Pride Colors"
 msgstr "Genderqueere Pride-Farben"
 
-#: src/bz-preferences-dialog.c:58
+#: src/bz-preferences-dialog.c:60
 msgid "Intersex Pride Colors"
 msgstr "Intersexuelle Pride-Farben"
 
-#: src/bz-preferences-dialog.c:59
+#: src/bz-preferences-dialog.c:61
 msgid "Demigender Pride Colors"
 msgstr "Demigender-Pride-Farben"
 
-#: src/bz-preferences-dialog.c:60
+#: src/bz-preferences-dialog.c:62
 msgid "Biromantic Pride Colors"
 msgstr "Bi-romantische Pride-Farben"
 
-#: src/bz-preferences-dialog.c:61
+#: src/bz-preferences-dialog.c:63
 msgid "Disability Pride Colors"
 msgstr "Pride-Farben der Behindertenbewegung"
 
-#: src/bz-preferences-dialog.c:62
-msgid "Femboy Pride Colors"
-msgstr "Femboy-Pride-Farben"
+#: src/bz-preferences-dialog.c:64
+msgid "Romanian Flag Colors"
+msgstr "Farben der rumänischen Flagge"
 
-#: src/bz-preferences-dialog.c:63
+#: src/bz-preferences-dialog.c:65
 msgid "Neutrois Pride Colors"
 msgstr "Neutrois-Pride-Farben"
 
-#: src/bz-preferences-dialog.c:285
-msgid "Bazaar needs to run in the background to check for app updates"
-msgstr "Bazaar muss im Hintergrund laufen, um nach Updates für Apps suchen zu können"
+#: src/bz-preferences-dialog.c:236
+msgid "Needs Distrobox, and Podman or Docker: install them first"
+msgstr ""
+"Benötigt Distrobox und Podman oder Docker: Installieren Sie diese zuerst"
 
-#: src/bz-releases-dialog.blp:5 src/bz-updates-card.c:159
+#: src/bz-preferences-dialog.c:319
+msgid "Flamingo Store needs to run in the background to check for app updates"
+msgstr ""
+"Flamingo Store muss im Hintergrund laufen, um nach App-Aktualisierungen zu "
+"suchen"
+
+#: src/bz-releases-dialog.blp:5 src/bz-updates-card.c:162
 msgid "Version History"
 msgstr "Versionsverlauf"
 
@@ -2277,17 +3017,14 @@ msgstr "Versionsverlauf"
 msgid "_Version History"
 msgstr "_Versionsverlauf"
 
-#. Translators: something happened less than a day ago
 #: src/bz-releases-list.c:122
 msgid "Today"
 msgstr "Heute"
 
-#. Translators: something happened more than a day ago but less than 2 days ago
 #: src/bz-releases-list.c:125
 msgid "Yesterday"
 msgstr "Gestern"
 
-#. Translators: something happened days ago
 #: src/bz-releases-list.c:128
 #, c-format
 msgid "%d day ago"
@@ -2295,7 +3032,6 @@ msgid_plural "%d days ago"
 msgstr[0] "Vor %d Tag"
 msgstr[1] "Vor %d Tagen"
 
-#. Translators: something happened weeks ago
 #: src/bz-releases-list.c:131
 #, c-format
 msgid "%d week ago"
@@ -2303,7 +3039,6 @@ msgid_plural "%d weeks ago"
 msgstr[0] "Vor %d Woche"
 msgstr[1] "Vor %d Wochen"
 
-#. Translators: something happened months ago
 #: src/bz-releases-list.c:134
 #, c-format
 msgid "%d month ago"
@@ -2311,7 +3046,6 @@ msgid_plural "%d months ago"
 msgstr[0] "Vor %d Monat"
 msgstr[1] "Vor %d Monaten"
 
-#. Translators: something happened years ago
 #: src/bz-releases-list.c:137
 #, c-format
 msgid "%d year ago"
@@ -2319,8 +3053,6 @@ msgid_plural "%d years ago"
 msgstr[0] "Vor %d Jahr"
 msgstr[1] "Vor %d Jahren"
 
-#. TRANSLATORS: This is the date string with: day number, month name, year.
-#. i.e. "22 March 2026"
 #: src/bz-releases-list.c:155
 msgid "%e %B %Y"
 msgstr "%e %B %Y"
@@ -2342,33 +3074,33 @@ msgstr "Weitere Informationen erhalten"
 msgid "Uninstall"
 msgstr "Deinstallieren"
 
-#. Translators: If you can't find a short enough translation, use "/" to use an icon instead.
 #: src/bz-rich-app-tile.c:383
 msgid "Get"
 msgstr "Installieren"
 
-#: src/bz-safety-dialog.blp:32 src/bz-safety-dialog.c:297
+#: src/bz-safety-dialog.blp:32 src/bz-safety-dialog.c:307
 #: src/safety-calculator.c:161
 msgid "Arbitrary Permissions"
 msgstr "Willkürliche Berechtigungen"
 
 #: src/bz-safety-dialog.blp:49
 msgid ""
-"This app has a permission that indirectly allows it to grant itself <b>any "
-"other permission it wants</b>, bypassing the Flatpak sandbox.\n"
+"This app has a permission that indirectly allows it to grant itself <b>any other permission it wants</b>, bypassing the Flatpak sandbox.\n"
 "\n"
-"It can therefore do anything a privileged, non-sandboxed application can do, "
-"such as accessing all your files and connecting to the internet.\n"
+"It can therefore do anything a privileged, non-sandboxed application can do, such as accessing all your files and connecting to the internet.\n"
 "\n"
-"Viewing the other permissions may still give a better idea of what the app "
-"is likely to do."
+"Viewing the other permissions may still give a better idea of what the app is likely to do."
 msgstr ""
+"Diese App hat eine Berechtigung, mit der sie sich indirekt <b>jede andere gewünschte Berechtigung</b> selbst erteilen und so die Flatpak-Sandbox umgehen kann.\n"
+"\n"
+"Sie kann daher alles tun, was eine privilegierte Anwendung ohne Sandbox tun kann, etwa auf alle Ihre Dateien zugreifen und sich mit dem Internet verbinden.\n"
+"\n"
+"Ein Blick auf die anderen Berechtigungen kann dennoch einen besseren Eindruck davon geben, was die App voraussichtlich tut."
 
 #: src/bz-safety-dialog.blp:53
 msgid "View Other Permissions"
 msgstr "Weitere Berechtigungen ansehen"
 
-#. TRANSLATORS: short app safety rating label
 #: src/bz-safety-dialog.blp:81 src/context-tile-callbacks.c:402
 msgid "Safe"
 msgstr "Sicher"
@@ -2386,32 +3118,34 @@ msgid ""
 "This app uses an outdated version of the software platform (SDK) and might "
 "contain bugs or security vulnerabilities which will not be fixed."
 msgstr ""
+"Diese App verwendet eine veraltete Version der Softwareplattform (SDK) und "
+"kann Fehler oder Sicherheitslücken enthalten, die nicht behoben werden."
 
-#: src/bz-safety-dialog.c:283 src/bz-safety-dialog.c:317
+#: src/bz-safety-dialog.c:293 src/bz-safety-dialog.c:326
 msgid "Safety"
 msgstr "Sicherheit"
 
-#: src/bz-safety-dialog.c:377
+#: src/bz-safety-dialog.c:386
 #, c-format
 msgid "%s is Safe"
 msgstr "%s ist sicher"
 
-#: src/bz-safety-dialog.c:382
+#: src/bz-safety-dialog.c:391
 #, c-format
 msgid "%s has no Unsafe Permissions"
 msgstr "%s hat keine unsicheren Berechtigungen"
 
-#: src/bz-safety-dialog.c:387
+#: src/bz-safety-dialog.c:396
 #, c-format
 msgid "%s is Probably Safe"
 msgstr "%s ist möglicherweise sicher"
 
-#: src/bz-safety-dialog.c:392
+#: src/bz-safety-dialog.c:401
 #, c-format
 msgid "%s is Possibly Unsafe"
 msgstr "%s ist möglicherweise unsicher"
 
-#: src/bz-safety-dialog.c:397
+#: src/bz-safety-dialog.c:406
 #, c-format
 msgid "%s is Unsafe"
 msgstr "%s ist unsicher"
@@ -2446,7 +3180,7 @@ msgstr "Vergrößern"
 
 #: src/bz-screenshots-carousel.blp:6
 msgid "Screenshots Carousel"
-msgstr ""
+msgstr "Bildschirmfoto-Karussell"
 
 #: src/bz-screenshots-carousel.blp:104
 msgid "No Screenshots"
@@ -2480,7 +3214,7 @@ msgstr "_Verifiziert"
 
 #: src/bz-search-filter-popover.blp:42
 msgid "_Free/Open"
-msgstr ""
+msgstr "_Frei/Offen"
 
 #: src/bz-search-filter-popover.blp:49
 msgid "Non-_EOL"
@@ -2488,11 +3222,11 @@ msgstr "Nicht-_EOL"
 
 #: src/bz-search-filter-popover.blp:52
 msgid "Filter out End-of-Life apps"
-msgstr ""
+msgstr "Apps ohne Unterstützung herausfiltern"
 
 #: src/bz-search-filter-popover.blp:57
 msgid "_Mobile Friendly"
-msgstr ""
+msgstr "_Mobilfreundlich"
 
 #: src/bz-search-filter-popover.blp:64
 msgid "Categories"
@@ -2516,93 +3250,53 @@ msgstr "Kategorien nicht verfügbar"
 
 #: src/bz-search-page.blp:207
 msgid "Search for apps using the search bar above."
-msgstr ""
+msgstr "Suchen Sie mit der Suchleiste oben nach Apps."
 
 #: src/bz-search-page.blp:325
 msgid "No Applications Found"
 msgstr "Keine App gefunden"
 
-#: src/bz-search-page.c:249
+#: src/bz-search-page.c:275
 #, c-format
 msgid "No results found for \"%s\" in Flathub"
 msgstr "Es wurden keine Ergebnisse für \"%s\" auf Flathub gefunden"
 
-#. Translators: Search suggestion: the english text will be used for the
-#. search regardless of what you put here, so don't worry about the string
-#. yielding poor search results. Focus on correctness and friendliness,
-#. etc
 #: src/bz-search-pill-list.c:67
 msgid "Browser"
 msgstr "Browser"
 
-#. Translators: Search suggestion: the english text will be used for the
-#. search regardless of what you put here, so don't worry about the string
-#. yielding poor search results. Focus on correctness and friendliness,
-#. etc
 #: src/bz-search-pill-list.c:72
 msgid "Video"
 msgstr "Video"
 
-#. Translators: Search suggestion: the english text will be used for the
-#. search regardless of what you put here, so don't worry about the string
-#. yielding poor search results. Focus on correctness and friendliness,
-#. etc
 #: src/bz-search-pill-list.c:82
 msgid "Office"
 msgstr "Büro"
 
-#. Translators: Search suggestion: the english text will be used for the
-#. search regardless of what you put here, so don't worry about the string
-#. yielding poor search results. Focus on correctness and friendliness,
-#. etc
 #: src/bz-search-pill-list.c:87
 msgid "PDF"
 msgstr "PDF"
 
-#. Translators: Search suggestion: the english text will be used for the
-#. search regardless of what you put here, so don't worry about the string
-#. yielding poor search results. Focus on correctness and friendliness,
-#. etc
 #: src/bz-search-pill-list.c:92
 msgid "Calendar"
 msgstr "Kalender"
 
-#. Translators: Search suggestion: the english text will be used for the
-#. search regardless of what you put here, so don't worry about the string
-#. yielding poor search results. Focus on correctness and friendliness,
-#. etc
 #: src/bz-search-pill-list.c:97
 msgid "Messaging"
-msgstr ""
+msgstr "Nachrichten"
 
-#. Translators: Search suggestion: the english text will be used for the
-#. search regardless of what you put here, so don't worry about the string
-#. yielding poor search results. Focus on correctness and friendliness,
-#. etc
 #: src/bz-search-pill-list.c:102
 msgid "Paint"
-msgstr ""
+msgstr "Malen"
 
-#. Translators: Search suggestion: the english text will be used for the
-#. search regardless of what you put here, so don't worry about the string
-#. yielding poor search results. Focus on correctness and friendliness,
-#. etc
 #: src/bz-search-pill-list.c:107
 msgid "VPN"
 msgstr "VPN"
 
-#. Translators: Search suggestion: the english text will be used for the
-#. search regardless of what you put here, so don't worry about the string
-#. yielding poor search results. Focus on correctness and friendliness,
-#. etc
 #: src/bz-search-pill-list.c:112
 msgid "Torrent"
 msgstr "Torrent"
 
-#. Translators: Search suggestion: the english text will be used for the
-#. search regardless of what you put here, so don't worry about the string
-#. yielding poor search results. Focus on correctness and friendliness,
-#. etc
 #: src/bz-search-pill-list.c:117
 msgid "Emulator"
 msgstr "Emulator"
@@ -2660,23 +3354,20 @@ msgstr "Mitmachen"
 #: src/bz-share-list.c:68
 msgctxt "Project URL Type"
 msgid "Manifest"
-msgstr ""
+msgstr "Manifest"
 
 #: src/bz-share-list.c:326
 msgid "Copy Link"
 msgstr "Link kopieren"
 
-#. TRANSLATORS: page in the statistics dialog
 #: src/bz-stats-dialog.blp:28
 msgid "Timeline"
 msgstr "Zeitleiste"
 
-#. TRANSLATORS: label prefix shown in graph tooltips, for example: "Installs: 42"
 #: src/bz-stats-dialog.blp:48
 msgid "Installs:"
 msgstr "Installationen:"
 
-#. TRANSLATORS: page in the statistics dialog
 #: src/bz-stats-dialog.blp:58
 msgid "World"
 msgstr "Welt"
@@ -2685,13 +3376,11 @@ msgstr "Welt"
 msgid "Since 4/15/2024"
 msgstr "Seit 15.4.2024"
 
-#. Translators: M is the suffix for millions
 #: src/bz-stats-dialog.c:126
 #, c-format
 msgid "%.2fM Total Installs"
 msgstr "%.2fM Installationen gesamt"
 
-#. Translators: K is the suffix for thousands
 #: src/bz-stats-dialog.c:129
 #, c-format
 msgid "%.2fK Total Installs"
@@ -2710,113 +3399,107 @@ msgstr "Keine Ergebnisse gefunden"
 msgid "Search failed"
 msgstr "Suchen fehlgeschlagen"
 
-#: src/bz-transaction-dialog.c:154
+#: src/bz-transaction-dialog.c:156
 msgid "Keep User Data"
 msgstr "Benutzerdaten behalten"
 
-#: src/bz-transaction-dialog.c:155
+#: src/bz-transaction-dialog.c:157
 msgid "Allow restoring personal settings &amp; content"
-msgstr ""
+msgstr "Wiederherstellen persönlicher Einstellungen &amp; Inhalte erlauben"
 
-#: src/bz-transaction-dialog.c:164
+#: src/bz-transaction-dialog.c:166
 msgid "Delete All Data"
 msgstr "Alle Daten löschen"
 
-#: src/bz-transaction-dialog.c:165
+#: src/bz-transaction-dialog.c:167
 msgid "Permanently erase user data to save space"
 msgstr "Benutzerdaten permanent löschen um Speicher freizugeben"
 
-#: src/bz-transaction-dialog.c:190
+#: src/bz-transaction-dialog.c:192
 #, c-format
 msgid "Install %s?"
 msgstr "%s installieren?"
 
-#: src/bz-transaction-dialog.c:195
+#: src/bz-transaction-dialog.c:197
 msgid ""
 "Select which version to install. May install additional shared components"
 msgstr ""
 "Wählen Sie die zu installierende Version. Es können zusätzliche gemeinsam "
 "genutzte Komponenten installiert werden"
 
-#: src/bz-transaction-dialog.c:197
+#: src/bz-transaction-dialog.c:199
 msgid "May install additional shared components"
 msgstr ""
 "Es könnten zusätzliche gemeinsam genutzte Komponenten installiert werden"
 
-#: src/bz-transaction-dialog.c:200 src/bz-transaction-dialog.c:229
-#: src/bz-transaction-dialog.c:274 src/bz-transaction-dialog.c:576
-msgid "_Cancel"
-msgstr "_Abbrechen"
-
-#: src/bz-transaction-dialog.c:201
+#: src/bz-transaction-dialog.c:203
 msgid "_Install"
 msgstr "_Installieren"
 
-#: src/bz-transaction-dialog.c:218
+#: src/bz-transaction-dialog.c:220
 #, c-format
 msgid "Remove %s?"
 msgstr "%s entfernen?"
 
-#: src/bz-transaction-dialog.c:221
+#: src/bz-transaction-dialog.c:223
 msgid "Select which version to remove."
 msgstr "Wählen Sie die Version, die entfernt werden soll."
 
-#: src/bz-transaction-dialog.c:223
+#: src/bz-transaction-dialog.c:225
 #, c-format
 msgid "It will not be possible to use %s after it is uninstalled."
 msgstr ""
 "Es wird nicht mehr möglich sein, %s nach der Deinstallation auszuführen."
 
-#: src/bz-transaction-dialog.c:246
+#: src/bz-transaction-dialog.c:248
 #, c-format
 msgid "“%s” is High Risk"
-msgstr ""
+msgstr "„%s“ ist hochriskant"
 
-#: src/bz-transaction-dialog.c:250
+#: src/bz-transaction-dialog.c:252
 msgid ""
-"This app has full access to your system, including all <b>your files, "
-"browser history, saved passwords</b>, and more. It also has access to the "
-"internet, meaning it could send your data to outside parties.\n"
+"This app has full access to your system, including all <b>your files, browser history, saved passwords</b>, and more. It also has access to the internet, meaning it could send your data to outside parties.\n"
 "\n"
-"Because the app is proprietary, it can not be audited for what it does with "
-"these permissions."
+"Because the app is proprietary, it can not be audited for what it does with these permissions."
 msgstr ""
+"Diese App hat vollen Zugriff auf Ihr System, einschließlich <b>Ihrer Dateien, Ihres Browserverlaufs, gespeicherter Passwörter</b> und mehr. Außerdem hat sie Zugriff auf das Internet und könnte Ihre Daten also an Dritte senden.\n"
+"\n"
+"Da die App proprietär ist, lässt sich nicht prüfen, was sie mit diesen Berechtigungen macht."
 
-#: src/bz-transaction-dialog.c:259
+#: src/bz-transaction-dialog.c:261
 msgid ""
-"This app uses the legacy X11 windowing system, which allows it to <b>record "
-"all keystrokes, capture screenshots, and monitor other applications</b>. It "
-"also has access to the internet, meaning it could send your data to outside "
-"parties.\n"
+"This app uses the legacy X11 windowing system, which allows it to <b>record all keystrokes, capture screenshots, and monitor other applications</b>. It also has access to the internet, meaning it could send your data to outside parties.\n"
 "\n"
-"Because the app is proprietary, it can not be audited for what it does with "
-"these permissions."
+"Because the app is proprietary, it can not be audited for what it does with these permissions."
 msgstr ""
+"Diese App verwendet das veraltete Fenstersystem X11, das ihr erlaubt, <b>alle Tastenanschläge aufzuzeichnen, Bildschirmfotos aufzunehmen und andere Anwendungen zu überwachen</b>. Außerdem hat sie Zugriff auf das Internet und könnte Ihre Daten also an Dritte senden.\n"
+"\n"
+"Da die App proprietär ist, lässt sich nicht prüfen, was sie mit diesen Berechtigungen macht."
 
-#: src/bz-transaction-dialog.c:275
+#: src/bz-transaction-dialog.c:277
 msgid "_Install Anyway"
 msgstr "_Trotzdem installieren"
 
-#: src/bz-transaction-dialog.c:330
+#: src/bz-transaction-dialog.c:348
 msgid "Failed to load transaction dialog"
-msgstr ""
+msgstr "Transaktionsdialog konnte nicht geladen werden"
 
-#: src/bz-transaction-dialog.c:547
+#: src/bz-transaction-dialog.c:614
 msgid "All apps are already installed"
 msgstr "Alle Apps sind bereits installiert"
 
-#: src/bz-transaction-dialog.c:549
+#: src/bz-transaction-dialog.c:616
 msgid "_OK"
 msgstr "_OK"
 
-#: src/bz-transaction-dialog.c:565
+#: src/bz-transaction-dialog.c:632
 #, c-format
 msgid "Install %u App?"
 msgid_plural "Install %u Apps?"
 msgstr[0] "%u App installieren?"
 msgstr[1] "%u Apps installieren?"
 
-#: src/bz-transaction-dialog.c:573
+#: src/bz-transaction-dialog.c:640
 msgid ""
 "The following will be installed. Additional shared components may also be "
 "installed"
@@ -2824,20 +3507,20 @@ msgstr ""
 "Die folgenden Inhalte werden installiert. Weitere App-übergreifende "
 "Komponenten können ebenfalls installiert werden"
 
-#: src/bz-transaction-dialog.c:574
+#: src/bz-transaction-dialog.c:641
 #, c-format
 msgid "%d addons will be installed."
 msgstr "%d Erweiterungen werden installiert."
 
-#: src/bz-transaction-dialog.c:575
+#: src/bz-transaction-dialog.c:642
 msgid "Additionally, addons will be installed."
 msgstr "Zusätzlich werden Erweiterungen installiert."
 
-#: src/bz-transaction-dialog.c:577
+#: src/bz-transaction-dialog.c:644
 msgid "_Install All"
 msgstr "_Alle installieren"
 
-#: src/bz-transaction-manager.c:796
+#: src/bz-transaction-manager.c:800
 #, c-format
 msgid "Finished in %.02f seconds"
 msgstr "In %.02f Sekunden abgeschlossen"
@@ -2895,12 +3578,26 @@ msgstr "Ausstehend"
 msgid "_Update All"
 msgstr "_ Alle aktualisieren"
 
-#: src/bz-updates-card.c:215
+#: src/bz-updates-card.c:218
 #, c-format
 msgid "%u Runtime Update"
 msgid_plural "%u Runtime Updates"
-msgstr[0] ""
-msgstr[1] ""
+msgstr[0] "%u Laufzeit-Aktualisierung"
+msgstr[1] "%u Laufzeit-Aktualisierungen"
+
+#: src/bz-updates-card.c:281
+#, c-format
+msgid " and %u more"
+msgid_plural " and %u more"
+msgstr[0] " und %u weitere"
+msgstr[1] " und %u weitere"
+
+#: src/bz-updates-card.c:284
+#, c-format
+msgid "%u Other Update"
+msgid_plural "%u Other Updates"
+msgstr[0] "%u andere Aktualisierung"
+msgstr[1] "%u andere Aktualisierungen"
 
 #: src/bz-user-data-page.blp:5
 msgid "Manage Leftover User Data"
@@ -2913,6 +3610,8 @@ msgstr "Keine verbleibenden Benutzerdaten gefunden"
 #: src/bz-user-data-page.blp:33
 msgid "Personal data left behind by apps that were removed will show up here"
 msgstr ""
+"Persönliche Daten, die von entfernten Apps zurückgelassen wurden, erscheinen"
+" hier"
 
 #: src/bz-user-data-page.c:229
 #, c-format
@@ -2924,7 +3623,7 @@ msgstr[1] "Benutzerdaten für %u Apps im Papierkorb"
 #: src/bz-user-data-page.c:233
 #, c-format
 msgid "Trashed User Data for %s"
-msgstr ""
+msgstr "Benutzerdaten von %s im Papierkorb"
 
 #: src/bz-user-data-tile.blp:92
 msgid "Open User Data Folder"
@@ -2934,51 +3633,42 @@ msgstr "Benutzerdaten-Ordner öffnen"
 msgid "Trash User Data"
 msgstr "Benutzerdaten löschen"
 
-#: src/bz-window.blp:72
+#: src/bz-window.blp:79
 msgid "Refreshing"
 msgstr "Wird aktualisiert"
 
-#: src/bz-window.blp:90
+#: src/bz-window.blp:97
 msgid "Curated"
 msgstr "Vorgestellt"
 
-#: src/bz-window.blp:102
+#: src/bz-window.blp:110
 msgid "Explore"
 msgstr "Erkunden"
 
-#. Translators: .
-#: src/bz-window.blp:114
+#: src/bz-window.blp:122
 msgid "Library"
 msgstr "Bibliothek"
 
-#: src/bz-window.blp:129
+#: src/bz-window.blp:137
 msgid "Search"
 msgstr "Suchen"
 
-#: src/bz-window.blp:216
+#: src/bz-window.blp:233
 msgid "Main Menu"
 msgstr "Hauptmenü"
 
-#: src/bz-window.blp:227
-msgid "You are running a new version of Bazaar!"
-msgstr "Sie verwenden eine neue Version von Bazaar!"
-
-#: src/bz-window.blp:228
-msgid "See What's New"
-msgstr "Neuerungen ansehen"
-
-#: src/bz-window.blp:235
+#: src/bz-window.blp:241
 msgid ""
 "You have a network connection but are viewing a cached version of Flathub"
 msgstr ""
+"Sie haben eine Netzwerkverbindung, sehen aber eine zwischengespeicherte "
+"Version von Flathub"
 
-#: src/bz-window.blp:246
+#: src/bz-window.blp:252
 msgid "Network connection is metered — automatic refreshes disabled"
 msgstr ""
-
-#: src/bz-window.blp:282
-msgid "_Donate to Bazaar"
-msgstr "_An Bazaar spenden"
+"Die Netzwerkverbindung ist getaktet – automatische Aktualisierungen sind "
+"deaktiviert"
 
 #: src/bz-window.blp:288
 msgid "_Refresh"
@@ -3001,53 +3691,43 @@ msgid "_Keyboard Shortcuts"
 msgstr "_Tastaturkurzbefehle"
 
 #: src/bz-window.blp:314
-msgid "_About Bazaar"
-msgstr "_Über Bazaar"
+msgid "_About Flamingo Store"
+msgstr "_Info zu Flamingo Store"
 
 #: src/bz-window.blp:320
-msgid "_Quit Bazaar"
-msgstr "_Bazaar beenden"
+msgid "_Quit Flamingo Store"
+msgstr "Flamingo Store _beenden"
 
 #: src/bz-window.blp:345
 msgid "Log Out"
 msgstr "Abmelden"
 
-#. Translators: %s is the title of the current page
-#: src/bz-window.c:394
+#: src/bz-window.c:480
 #, c-format
-msgid "Bazaar — %s"
-msgstr "Bazaar — %s"
+msgid "Flamingo Store — %s"
+msgstr "Flamingo Store – %s"
 
-#: src/bz-window.c:639 src/bz-window.c:677
+#: src/bz-window.c:843 src/bz-window.c:896
 msgid "Failed to launch application"
 msgstr "Start der App fehlgeschlagen"
 
-#: src/bz-window.c:929
-msgid "You can't remove Bazaar from Bazaar!"
-msgstr "Bazaar kann nicht durch Bazaar selbst entfernt werden!"
+#: src/bz-window.c:1155
+msgid "You can't remove Flamingo Store from Flamingo Store!"
+msgstr "Sie können Flamingo Store nicht aus Flamingo Store entfernen!"
 
-#: src/bz-window.c:1265 src/bz-window.c:1299
+#: src/bz-window.c:1482 src/bz-window.c:1516
 msgid "Can't do that right now!"
 msgstr "Das kann momentan nicht getan werden."
-
-#. Translators: As in, "1 Install" / "100 Installs"
-#: src/bz-world-map.c:604
-msgid "Install"
-msgid_plural "Installs"
-msgstr[0] "Installation"
-msgstr[1] "Installationen"
 
 #: src/context-tile-callbacks.c:68
 msgid "---"
 msgstr "---"
 
-#. Translators: M is the suffix for millions
 #: src/context-tile-callbacks.c:75
 #, c-format
 msgid "%.*fM"
 msgstr "%.*fM"
 
-#. Translators: K is the suffix for thousands
 #: src/context-tile-callbacks.c:82
 #, c-format
 msgid "%.*fK"
@@ -3058,11 +3738,10 @@ msgstr "%.*fK"
 msgid "%d downloads in the last month"
 msgstr "%d Downloads im letzten Monat"
 
-#. TRANSLATORS: %s is a formatted file size, for example: "128 MB"
 #: src/context-tile-callbacks.c:133
-#, fuzzy, c-format
+#, c-format
 msgid "+%s Runtime"
-msgstr "+%s Laufzeitumgebung"
+msgstr "+%s Laufzeit"
 
 #: src/context-tile-callbacks.c:136
 msgid "Download"
@@ -3117,9 +3796,7 @@ msgstr "Proprietäre Software"
 msgid "Special License: %s"
 msgstr "Besondere Lizenz: %s"
 
-#. TRANSLATORS: You can omit the "software" part if your translation makes it obvious we're talking about "libre" and not "gratis"
 #: src/context-tile-callbacks.c:283
-#, fuzzy
 msgid "Free Software"
 msgstr "Freie Software"
 
@@ -3137,19 +3814,16 @@ msgstr "Funktioniert auf Desktops, Tablets und Smartphones"
 
 #: src/context-tile-callbacks.c:318
 msgid "May not work on mobile devices"
-msgstr ""
+msgstr "Funktioniert möglicherweise nicht auf Mobilgeräten"
 
-#. TRANSLATORS: short app safety rating label
 #: src/context-tile-callbacks.c:405 src/context-tile-callbacks.c:408
 msgid "Low Risk"
 msgstr "Geringes Risiko"
 
-#. TRANSLATORS: short app safety rating label
 #: src/context-tile-callbacks.c:411
 msgid "Medium Risk"
 msgstr "Mittleres Risiko"
 
-#. TRANSLATORS: short app safety rating label
 #: src/context-tile-callbacks.c:414
 msgid "High Risk"
 msgstr "Hohes Risiko"
@@ -3160,7 +3834,7 @@ msgstr "Unbekannte Berechtigungen"
 
 #: src/safety-calculator.c:88
 msgid "Permissions are missing for this app."
-msgstr ""
+msgstr "Für diese App fehlen Berechtigungsangaben."
 
 #: src/safety-calculator.c:101
 msgid "No Permissions"
@@ -3188,63 +3862,63 @@ msgstr "Hat keinen Zugriff auf das Internet"
 
 #: src/safety-calculator.c:117
 msgid "User Device Access"
-msgstr ""
+msgstr "Zugriff auf Benutzergeräte"
 
 #: src/safety-calculator.c:118
 msgid "Can access devices such as webcams or gaming controllers"
-msgstr ""
+msgstr "Kann auf Geräte wie Webcams oder Gamecontroller zugreifen"
 
 #: src/safety-calculator.c:120
 msgid "No User Device Access"
-msgstr ""
+msgstr "Kein Zugriff auf Benutzergeräte"
 
 #: src/safety-calculator.c:121
 msgid "Cannot access devices such as webcams or gaming controllers"
-msgstr ""
+msgstr "Kann nicht auf Geräte wie Webcams oder Gamecontroller zugreifen"
 
 #: src/safety-calculator.c:126
 msgid "Input Device Access"
-msgstr ""
+msgstr "Zugriff auf Eingabegeräte"
 
 #: src/safety-calculator.c:127
 msgid "Can access input devices"
-msgstr ""
+msgstr "Kann auf Eingabegeräte zugreifen"
 
 #: src/safety-calculator.c:133
 msgid "Microphone Access and Audio Playback"
-msgstr ""
+msgstr "Mikrofonzugriff und Audiowiedergabe"
 
 #: src/safety-calculator.c:134
 msgid "Can listen using microphones and play audio without asking permission"
-msgstr ""
+msgstr "Kann ohne Nachfrage über Mikrofone mithören und Audio wiedergeben"
 
 #: src/safety-calculator.c:140
 msgid "System Device Access"
-msgstr ""
+msgstr "Zugriff auf Systemgeräte"
 
 #: src/safety-calculator.c:141
 msgid "Can access system devices which require elevated permissions"
-msgstr ""
+msgstr "Kann auf Systemgeräte zugreifen, die erhöhte Rechte erfordern"
 
 #: src/safety-calculator.c:147
 msgid "Screen Contents Access"
-msgstr ""
+msgstr "Zugriff auf Bildschirminhalte"
 
 #: src/safety-calculator.c:148
 msgid "Can access the contents of the screen or other windows"
-msgstr ""
+msgstr "Kann auf den Inhalt des Bildschirms oder anderer Fenster zugreifen"
 
 #: src/safety-calculator.c:154
 msgid "Legacy Windowing System"
-msgstr ""
+msgstr "Veraltetes Fenstersystem"
 
 #: src/safety-calculator.c:155
 msgid "Always uses a legacy windowing system (X11)"
-msgstr ""
+msgstr "Verwendet immer ein veraltetes Fenstersystem (X11)"
 
 #: src/safety-calculator.c:162
 msgid "Can acquire arbitrary permissions"
-msgstr ""
+msgstr "Kann sich beliebige Berechtigungen verschaffen"
 
 #: src/safety-calculator.c:168
 msgid "User Settings"
@@ -3252,63 +3926,63 @@ msgstr "Benutzereinstellungen"
 
 #: src/safety-calculator.c:169
 msgid "Can access and change user settings"
-msgstr ""
+msgstr "Kann Benutzereinstellungen lesen und ändern"
 
 #: src/safety-calculator.c:175
 msgid "Full File System Read/Write Access"
-msgstr ""
+msgstr "Vollständiger Lese- und Schreibzugriff auf das Dateisystem"
 
 #: src/safety-calculator.c:176
 msgid "Can read and write all data on the file system"
-msgstr ""
+msgstr "Kann alle Daten im Dateisystem lesen und schreiben"
 
 #: src/safety-calculator.c:183
 msgid "Home Folder Read/Write Access"
-msgstr ""
+msgstr "Lese- und Schreibzugriff auf den persönlichen Ordner"
 
 #: src/safety-calculator.c:184
 msgid "Can read and write all data in your home directory"
-msgstr ""
+msgstr "Kann alle Daten in Ihrem persönlichen Ordner lesen und schreiben"
 
 #: src/safety-calculator.c:191
 msgid "Full File System Read Access"
-msgstr ""
+msgstr "Vollständiger Lesezugriff auf das Dateisystem"
 
 #: src/safety-calculator.c:192
 msgid "Can read all data on the file system"
-msgstr ""
+msgstr "Kann alle Daten im Dateisystem lesen"
 
 #: src/safety-calculator.c:200
 msgid "Home Folder Read Access"
-msgstr ""
+msgstr "Lesezugriff auf den persönlichen Ordner"
 
 #: src/safety-calculator.c:201
 msgid "Can read all data in your home directory"
-msgstr ""
+msgstr "Kann alle Daten in Ihrem persönlichen Ordner lesen"
 
 #: src/safety-calculator.c:209
 msgid "Download Folder Read/Write Access"
-msgstr ""
+msgstr "Lese- und Schreibzugriff auf den Download-Ordner"
 
 #: src/safety-calculator.c:210
 msgid "Can read and write all data in your downloads directory"
-msgstr ""
+msgstr "Kann alle Daten in Ihrem Download-Ordner lesen und schreiben"
 
 #: src/safety-calculator.c:220
 msgid "Download Folder Read Access"
-msgstr ""
+msgstr "Lesezugriff auf den Download-Ordner"
 
 #: src/safety-calculator.c:221
 msgid "Can read all data in your downloads directory"
-msgstr ""
+msgstr "Kann alle Daten in Ihrem Download-Ordner lesen"
 
 #: src/safety-calculator.c:242
 msgid "Can read and write all data in the directory"
-msgstr ""
+msgstr "Kann alle Daten im Ordner lesen und schreiben"
 
 #: src/safety-calculator.c:266
 msgid "Can read all data in the directory"
-msgstr ""
+msgstr "Kann alle Daten im Ordner lesen"
 
 #: src/safety-calculator.c:281
 msgid "No File System Access"
@@ -3316,39 +3990,44 @@ msgstr "Kein Dateisystemzugriff"
 
 #: src/safety-calculator.c:282
 msgid "Cannot access the file system at all"
-msgstr ""
+msgstr "Kann überhaupt nicht auf das Dateisystem zugreifen"
 
 #: src/safety-calculator.c:289
 msgid "Uses System Services"
-msgstr ""
+msgstr "Verwendet Systemdienste"
 
 #: src/safety-calculator.c:290
 msgid "Can request data from non-portal system services"
-msgstr ""
+msgstr "Kann Daten von Systemdiensten außerhalb der Portale anfordern"
 
 #: src/safety-calculator.c:296
 msgid "Uses Session Services"
-msgstr ""
+msgstr "Verwendet Sitzungsdienste"
 
 #: src/safety-calculator.c:297
 msgid "Can request data from non-portal session services"
-msgstr ""
+msgstr "Kann Daten von Sitzungsdiensten außerhalb der Portale anfordern"
 
 #: src/safety-calculator.c:345
 msgid "No Service Access"
-msgstr ""
+msgstr "Kein Zugriff auf Dienste"
 
 #: src/safety-calculator.c:346
 msgid "Cannot access non-portal session or system services at all"
 msgstr ""
+"Kann überhaupt nicht auf Sitzungs- oder Systemdienste außerhalb der Portale "
+"zugreifen"
 
 #: src/safety-calculator.c:354
 msgid "Verified App Developer"
 msgstr "Verifizierter App-Entwickler"
 
 #: src/safety-calculator.c:355
-msgid "The developer of this app has been verified to be who they say they are"
+msgid ""
+"The developer of this app has been verified to be who they say they are"
 msgstr ""
+"Der Entwickler dieser App wurde als derjenige bestätigt, der er vorgibt zu "
+"sein"
 
 #: src/safety-calculator.c:364
 msgid "Proprietary Code"
@@ -3359,6 +4038,8 @@ msgid ""
 "The source code is not public, so it cannot be independently audited and "
 "might be unsafe"
 msgstr ""
+"Der Quellcode ist nicht öffentlich, kann also nicht unabhängig geprüft "
+"werden und könnte unsicher sein"
 
 #: src/safety-calculator.c:375
 msgid "Auditable Code"
@@ -3369,81 +4050,84 @@ msgid ""
 "The source code is public and can be independently audited, which makes the "
 "app more likely to be safe"
 msgstr ""
+"Der Quellcode ist öffentlich und kann unabhängig geprüft werden, was die App"
+" wahrscheinlich sicherer macht"
 
 #: src/safety-calculator.c:516
 #, c-format
 msgid "Use the %s System Service"
-msgstr ""
+msgstr "Den Systemdienst %s verwenden"
 
 #: src/safety-calculator.c:520
 #, c-format
 msgid "Use the %s Session Service"
-msgstr ""
+msgstr "Den Sitzungsdienst %s verwenden"
 
 #: src/safety-calculator.c:524
 #, c-format
 msgid "Use the %s Service"
-msgstr ""
+msgstr "Den Dienst %s verwenden"
 
 #: src/safety-calculator.c:534
 msgid "Can see the non-portal service"
-msgstr ""
+msgstr "Kann den Dienst außerhalb der Portale sehen"
 
 #: src/safety-calculator.c:536
 msgid "Can talk to the non-portal service"
-msgstr ""
+msgstr "Kann mit dem Dienst außerhalb der Portale kommunizieren"
 
 #: src/safety-calculator.c:538
 msgid "Can own the non-portal service"
-msgstr ""
+msgstr "Kann den Dienst außerhalb der Portale besitzen"
 
 #: src/safety-calculator.c:553
 msgid "Global Menu Integration"
-msgstr ""
+msgstr "Integration in globales Menü"
 
 #: src/safety-calculator.c:554
 msgid "Can display its menus in a global menu bar"
-msgstr ""
+msgstr "Kann ihre Menüs in einer globalen Menüleiste anzeigen"
 
 #: src/safety-calculator.c:559
 msgid "KDE Settings Integration"
-msgstr ""
+msgstr "Integration in KDE-Einstellungen"
 
 #: src/safety-calculator.c:560
 msgid "Can detect when KDE desktop settings change"
-msgstr ""
+msgstr "Kann erkennen, wenn sich KDE-Arbeitsflächeneinstellungen ändern"
 
 #: src/safety-calculator.c:565
 msgid "KDE Global Settings"
-msgstr ""
+msgstr "Globale KDE-Einstellungen"
 
 #: src/safety-calculator.c:566
 msgid "Can read KDE desktop preferences like fonts and colors"
-msgstr ""
+msgstr "Kann KDE-Arbeitsflächeneinstellungen wie Schriften und Farben lesen"
 
 #: src/safety-calculator.c:571
 msgid "Secret Storage Service"
-msgstr ""
+msgstr "Dienst für Geheimnisspeicher"
 
 #: src/safety-calculator.c:572
 msgid "Can store and retrieve its own passwords using the system keyring"
 msgstr ""
+"Kann eigene Passwörter im Schlüsselbund des Systems speichern und abrufen"
 
 #: src/safety-calculator.c:577
 msgid "Desktop Notifications Service"
-msgstr ""
+msgstr "Dienst für Desktop-Benachrichtigungen"
 
 #: src/safety-calculator.c:578
 msgid "Can send desktop notifications"
-msgstr ""
+msgstr "Kann Desktop-Benachrichtigungen senden"
 
 #: src/safety-calculator.c:584
 msgid "System Tray Integration"
-msgstr ""
+msgstr "Integration in die Systemablage"
 
 #: src/safety-calculator.c:585
 msgid "Can display an icon in the system tray"
-msgstr ""
+msgstr "Kann ein Symbol in der Systemablage anzeigen"
 
 #: src/safety-calculator.c:590
 msgid "KDE Connect Integration"
@@ -3451,7 +4135,7 @@ msgstr "KDE Connect-Integration"
 
 #: src/safety-calculator.c:591
 msgid "Can interact with devices paired via KDE Connect"
-msgstr ""
+msgstr "Kann mit über KDE Connect gekoppelten Geräten interagieren"
 
 #: src/shortcuts-dialog.blp:5
 msgctxt "shortcut window"
@@ -3476,7 +4160,7 @@ msgstr "Such-Seite öffnen"
 #: src/shortcuts-dialog.blp:25
 msgctxt "shortcut window"
 msgid "Remotes"
-msgstr ""
+msgstr "Quellen"
 
 #: src/shortcuts-dialog.blp:27
 msgctxt "shortcut window"
@@ -3505,49 +4189,212 @@ msgstr "Fenster schließen"
 
 #: src/shortcuts-dialog.blp:52
 msgctxt "shortcut window"
-msgid "Quit Bazaar"
-msgstr "Bazaar beenden"
+msgid "Quit Flamingo Store"
+msgstr "Flamingo Store beenden"
 
 #: src/transaction-notification.c:133
-#, fuzzy, c-format
+#, c-format
 msgid "%s Installed"
-msgstr "Installiert"
+msgstr "%s installiert"
 
 #: src/transaction-notification.c:135
 msgid "The app is ready to be used"
-msgstr ""
+msgstr "Die App ist einsatzbereit"
 
-#: src/update-worker.c:263
-#, fuzzy
+#: src/update-worker.c:276
 msgid "Updates Are Out of Date"
-msgstr "Es sind Aktualisierungen verfügbar"
+msgstr "Aktualisierungen sind veraltet"
 
-#: src/update-worker.c:264
-#, fuzzy
+#: src/update-worker.c:277
 msgid "Please check for available updates"
-msgstr "Prüfung auf Aktualisierungen ist fehlgeschlagen"
+msgstr "Bitte suchen Sie nach verfügbaren Aktualisierungen"
 
-#: src/update-worker.c:449
-#, fuzzy, c-format
+#: src/update-worker.c:462
+#, c-format
 msgid "%u App Updated"
 msgid_plural "%u Apps Updated"
-msgstr[0] "%u verfügbare Aktualisierung"
-msgstr[1] "%u verfügbare Aktualisierungen"
+msgstr[0] "%u App aktualisiert"
+msgstr[1] "%u Apps aktualisiert"
 
-#: src/update-worker.c:452
+#: src/update-worker.c:465
 #, c-format
 msgid "%s has been updated."
-msgstr ""
+msgstr "%s wurde aktualisiert."
 
-#: src/update-worker.c:455
+#: src/update-worker.c:468
 #, c-format
 msgid "%s and %s have been updated."
-msgstr ""
+msgstr "%s und %s wurden aktualisiert."
 
-#: src/update-worker.c:459
+#: src/update-worker.c:472
 #, c-format
 msgid "Includes %s, %s and %s."
+msgstr "Darunter %s, %s und %s."
+
+#: src/update-worker.c:554
+#, c-format
+msgid "%u Update Available"
+msgid_plural "%u Updates Available"
+msgstr[0] "%u Aktualisierung verfügbar"
+msgstr[1] "%u Aktualisierungen verfügbar"
+
+#: src/update-worker.c:555
+msgid "Open Flamingo Store to install them"
+msgstr "Öffnen Sie Flamingo Store, um sie zu installieren"
+
+#: data/org.flamingo.Store.desktop.in:4
+msgid "App Store"
+msgstr "App-Marktplatz"
+
+#: data/org.flamingo.Store.desktop.in:5
+msgid "Add, remove or update flatpak software on this computer"
+msgstr "Hinzufügen, Entfernen oder Aktualisieren von Apps auf diesem Computer"
+
+#: data/org.flamingo.Store.desktop.in:11
+msgid "System;Package;Manager;Discover;Flatpak;Software;App;Store;"
+msgstr "System;Paket;Verwaltung;Discover;Flatpak;Software;App;Store;"
+
+#: data/org.flamingo.Store.desktop.in:18
+msgid "New Window"
+msgstr "Neues Fenster"
+
+#: data/org.flamingo.Store.metainfo.xml.in:8
+msgid "Discover and install apps"
+msgstr "Apps entdecken und verwalten"
+
+#: data/org.flamingo.Store.metainfo.xml.in:10
+msgid ""
+"A fast and modern app store for Linux with a focus on discovering and "
+"installing Flatpak apps and add-ons, particularly from Flathub."
 msgstr ""
+"Ein schneller und moderner App-Store für Linux mit Schwerpunkt auf dem "
+"Entdecken und der Installation von Flatpak-Apps und -Erweiterungen, "
+"insbesondere von Flathub."
+
+#: data/org.flamingo.Store.metainfo.xml.in:14
+msgid ""
+"Flamingo Store is the app store of the Flamingo desktop, built on Bazaar by "
+"the Bazaar contributors."
+msgstr ""
+"Flamingo Store ist der App-Store der Flamingo-Arbeitsumgebung, gebaut auf "
+"Bazaar von den Bazaar-Mitwirkenden."
+
+#: data/org.flamingo.Store.metainfo.xml.in:19
+msgid "Queue multiple installs and keep browsing"
+msgstr ""
+"Mehrere Installationen in die Warteschlange setzen und weiter nach Apps "
+"stöbern"
+
+#: data/org.flamingo.Store.metainfo.xml.in:20
+msgid "Easily view app permissions"
+msgstr "App-Berechtigungen übersichtlich einsehen"
+
+#: data/org.flamingo.Store.metainfo.xml.in:21
+msgid "Sign in to Flathub to view and manage your favorites"
+msgstr ""
+"Melden Sie sich bei Flathub an, um Ihre Favoriten zu sehen und zu verwalten"
+
+#: data/org.flamingo.Store.metainfo.xml.in:22
+msgid "Search apps directly from GNOME Shell"
+msgstr "Apps direkt aus der GNOME Shell suchen"
+
+#: data/org.flamingo.Store.metainfo.xml.in:54
+msgid "The home page displaying Flathub apps"
+msgstr "Die Startseite mit den Flathub-Apps"
+
+#: data/org.flamingo.Store.metainfo.xml.in:58
+msgid "App page for Exhibit"
+msgstr "App-Seite von Exhibit"
+
+#: data/org.flamingo.Store.metainfo.xml.in:62
+msgid "Library page"
+msgstr "Bibliotheksseite"
+
+#: data/org.flamingo.Store.metainfo.xml.in:66
+msgid "Search page"
+msgstr "Suchseite"
+
+#: data/org.flamingo.Store.metainfo.xml.in:70
+msgid "Category page"
+msgstr "Kategorienseite"
+
+#~ msgid "Bazaar"
+#~ msgstr "Bazaar"
+
+#~ msgid "The Bazaar Contributors"
+#~ msgstr "Die Bazaar Mitwirkenden"
+
+#~ msgid ""
+#~ "Flathub is not set up on this system. You will not be able to browse and install applications in Bazaar if its unavailable.\n"
+#~ "\n"
+#~ "You can still use Bazaar to browse and remove already installed apps."
+#~ msgstr ""
+#~ "Flathub ist auf diesem System nicht eingerichtet. Es wird benötigt, um in Bazaar nach Anwendungen zu suchen und diese installieren zu können.\n"
+#~ "\n"
+#~ "Bazaar kann weiterhin verwendet werden, um nach installierten Apps zu suchen und diese zu verwalten."
+
+#, fuzzy
+#~ msgid "Bazaar Release"
+#~ msgstr "Bazaar-Inspektor"
+
+#~ msgid "This release was made possible by users like you!"
+#~ msgstr "Diese Version von Bazaar wurde durch Nutzer wie dich möglich gemacht!"
+
+#~ msgid ""
+#~ "I love making Bazaar, but I cannot do it alone. Help support further "
+#~ "development by donating on Ko-Fi."
+#~ msgstr "Unterstütze meine Arbeit an Bazaar mit einer Spende auf Ko-Fi."
+
+#~ msgid "Donate to Bazaar"
+#~ msgstr "An Bazaar spenden"
+
+#, c-format
+#~ msgid "What's New in %s?"
+#~ msgstr "Was ist neu in %s?"
+
+#~ msgid "Released %B %-e, %Y"
+#~ msgstr "Veröffentlicht %B %-e, %Y"
+
+#~ msgctxt "Install Controls"
+#~ msgid "Cancel"
+#~ msgstr "Abbrechen"
+
+#~ msgctxt "Install Controls"
+#~ msgid "Cancelling"
+#~ msgstr "Wird abgebrochen"
+
+#~ msgid "Femboy Pride Colors"
+#~ msgstr "Femboy-Pride-Farben"
+
+#~ msgid "Bazaar needs to run in the background to check for app updates"
+#~ msgstr ""
+#~ "Bazaar muss im Hintergrund laufen, um nach Updates für Apps suchen zu können"
+
+#~ msgid "You are running a new version of Bazaar!"
+#~ msgstr "Sie verwenden eine neue Version von Bazaar!"
+
+#~ msgid "See What's New"
+#~ msgstr "Neuerungen ansehen"
+
+#~ msgid "_Donate to Bazaar"
+#~ msgstr "_An Bazaar spenden"
+
+#~ msgid "_About Bazaar"
+#~ msgstr "_Über Bazaar"
+
+#~ msgid "_Quit Bazaar"
+#~ msgstr "_Bazaar beenden"
+
+#, c-format
+#~ msgid "Bazaar — %s"
+#~ msgstr "Bazaar — %s"
+
+#~ msgid "You can't remove Bazaar from Bazaar!"
+#~ msgstr "Bazaar kann nicht durch Bazaar selbst entfernt werden!"
+
+#~ msgctxt "shortcut window"
+#~ msgid "Quit Bazaar"
+#~ msgstr "Bazaar beenden"
 
 #~ msgid "Free"
 #~ msgstr "Frei"
@@ -3579,8 +4426,7 @@ msgstr ""
 #~ msgid "Tags:"
 #~ msgstr "Stichwörter:"
 
-#~ msgid ""
-#~ "Connect your Flathub account to Bazaar to manage your favorited apps."
+#~ msgid "Connect your Flathub account to Bazaar to manage your favorited apps."
 #~ msgstr ""
 #~ "Verbinden Sie Ihr Flathub-Konto mit Bazaar, um Ihre favorisierten Apps zu "
 #~ "verwalten."
@@ -3601,14 +4447,14 @@ msgstr ""
 #~ msgstr "Link öffnen"
 
 #~ msgid ""
-#~ "It emphasizes supporting the developers who make the Linux desktop "
-#~ "possible. Bazaar features a \"curated\" tab that can be configured by "
-#~ "distributors to allow for a more localized experience."
+#~ "It emphasizes supporting the developers who make the Linux desktop possible."
+#~ " Bazaar features a \"curated\" tab that can be configured by distributors to"
+#~ " allow for a more localized experience."
 #~ msgstr ""
-#~ "Es legt Wert darauf, die Entwickler zu unterstützen, die den Linux-"
-#~ "Desktop möglich machen. Bazaar verfügt über ein „vorgestellt”-"
-#~ "Unterfenster, der von Distributoren eingerichtet werden kann, um eine "
-#~ "lokalisiertere Erfahrung zu ermöglichen."
+#~ "Es legt Wert darauf, die Entwickler zu unterstützen, die den Linux-Desktop "
+#~ "möglich machen. Bazaar verfügt über ein „vorgestellt”-Unterfenster, der von "
+#~ "Distributoren eingerichtet werden kann, um eine lokalisiertere Erfahrung zu "
+#~ "ermöglichen."
 
 #~ msgid "Adam Masciola"
 #~ msgstr "Adam Masciola"
@@ -3679,8 +4525,8 @@ msgstr ""
 #~ "The following applications are eligible for updates. Would you like to "
 #~ "install them?"
 #~ msgstr ""
-#~ "Für die folgenden Apps sind Aktualisierungen erhältlich. Möchten Sie "
-#~ "diese installieren?"
+#~ "Für die folgenden Apps sind Aktualisierungen erhältlich. Möchten Sie diese "
+#~ "installieren?"
 
 #, c-format
 #~ msgid ""
@@ -3693,24 +4539,20 @@ msgstr ""
 #, c-format
 #~ msgid "Additionally, %d runtimes and/or addons will be updated."
 #~ msgstr ""
-#~ "Zusätzlich werden %d Laufzeitumgebungen und/oder Erweiterungen "
-#~ "aktualisiert."
+#~ "Zusätzlich werden %d Laufzeitumgebungen und/oder Erweiterungen aktualisiert."
 
 #~ msgid "Update Now"
 #~ msgstr "Jetzt aktualisieren"
 
 #~ msgid ""
-#~ "The ability to inspect and install local .flatpak bundle files is coming "
-#~ "soon! In the meantime, try running\n"
+#~ "The ability to inspect and install local .flatpak bundle files is coming soon! In the meantime, try running\n"
 #~ "\n"
 #~ "flatpak install --bundle your-bundle.flatpak\n"
 #~ "\n"
 #~ "on the command line."
 #~ msgstr ""
-#~ "Die Möglichkeit, lokale .flatpak-Bundle-Dateien zu überprüfen und zu "
-#~ "installieren, wird in Kürze verfügbar sein!\n"
-#~ "In der Zwischenzeit können Sie versuchen, folgenden Befehl in der "
-#~ "Befehlszeile auszuführen:\n"
+#~ "Die Möglichkeit, lokale .flatpak-Bundle-Dateien zu überprüfen und zu installieren, wird in Kürze verfügbar sein!\n"
+#~ "In der Zwischenzeit können Sie versuchen, folgenden Befehl in der Befehlszeile auszuführen:\n"
 #~ "\n"
 #~ "flatpak install --bundle dein-bundle.flatpak"
 
@@ -3755,8 +4597,8 @@ msgstr ""
 
 #~ msgid "Add a delay before searching to prevent instant replies while typing"
 #~ msgstr ""
-#~ "Eine Verzögerung hinzufügen, um sofortige Antworten während der Eingabe "
-#~ "zu verhindern"
+#~ "Eine Verzögerung hinzufügen, um sofortige Antworten während der Eingabe zu "
+#~ "verhindern"
 
 #~ msgid "Describes the look of the global progress bar"
 #~ msgstr "Beschreibt das Aussehen des globalen Fortschrittsbalkens"
@@ -3810,12 +4652,12 @@ msgstr ""
 #~ msgstr "Ohne jegliche Medien"
 
 #~ msgid ""
-#~ "This functionality is currently disabled. It is recommended you download "
-#~ "and install Flatseal to manage app permissions."
+#~ "This functionality is currently disabled. It is recommended you download and"
+#~ " install Flatseal to manage app permissions."
 #~ msgstr ""
-#~ "Diese Funktion ist derzeit nicht freigeschaltet. Es wird empfohlen, "
-#~ "Flatseal herunterzuladen und zu installieren, um Berechtigungen von "
-#~ "Anwendungen einzustellen."
+#~ "Diese Funktion ist derzeit nicht freigeschaltet. Es wird empfohlen, Flatseal"
+#~ " herunterzuladen und zu installieren, um Berechtigungen von Anwendungen "
+#~ "einzustellen."
 
 #~ msgid "Serialize"
 #~ msgstr "Serialisierung der Anfrage ist fehlgeschlagen"
@@ -3871,8 +4713,8 @@ msgstr ""
 #~ msgstr "Flathub ist auf diesem System nicht eingerichtet"
 
 #~ msgid ""
-#~ "Would you like to add Flathub as a remote? If you decline, the Flathub "
-#~ "page will not be available. You can change this later."
+#~ "Would you like to add Flathub as a remote? If you decline, the Flathub page "
+#~ "will not be available. You can change this later."
 #~ msgstr ""
 #~ "Möchten Sie Flathub hinzufügen? Wenn Sie ablehnen, ist die Flathub-Seite "
 #~ "nicht verfügbar. Sie können dies später ändern."
@@ -3980,8 +4822,7 @@ msgstr ""
 #~ msgstr "robotta"
 
 #, c-format
-#~ msgid ""
-#~ "Beginning remote entry retrieval while referencing %d blocklist(s)..."
+#~ msgid "Beginning remote entry retrieval while referencing %d blocklist(s)..."
 #~ msgstr ""
 #~ "Abfragenbeginn der Gegenstelleneinträge unter Bezugnahme auf %d "
 #~ "Blockliste(n) …"
@@ -3991,8 +4832,7 @@ msgstr ""
 #~ "operating system's support channels for assistance."
 #~ msgstr ""
 #~ "Bazaar wurde nicht mit vorgestellten Inhalten eingerichtet. Nehmen Sie "
-#~ "Kontakt mit den Entwicklern Ihres Betriebssystems auf, um Hilfe zu "
-#~ "erhalten."
+#~ "Kontakt mit den Entwicklern Ihres Betriebssystems auf, um Hilfe zu erhalten."
 
 #~ msgid "Graphics"
 #~ msgstr "Grafik"
@@ -4082,11 +4922,10 @@ msgstr ""
 #~ msgstr "Den animierten Hintergrund auf der Startseite anzeigen"
 
 #~ msgid ""
-#~ "It emphasizes supporting the developers who make the Linux desktop "
-#~ "possible."
+#~ "It emphasizes supporting the developers who make the Linux desktop possible."
 #~ msgstr ""
-#~ "Es legt Wert darauf, die Entwickler zu unterstützen, die den Linux-"
-#~ "Desktop möglich machen."
+#~ "Es legt Wert darauf, die Entwickler zu unterstützen, die den Linux-Desktop "
+#~ "möglich machen."
 
 #~ msgid "Calligraphy application page"
 #~ msgstr "Calligraphy"
@@ -4105,8 +4944,8 @@ msgstr ""
 #~ "The number of downloads in the last 30 days. Click to view this "
 #~ "application's download statistics."
 #~ msgstr ""
-#~ "Die Anzahl der Downloads in den letzten 30 Tagen. Klicken Sie hier, um "
-#~ "die Download-Statistiken für diese Anwendung anzuzeigen."
+#~ "Die Anzahl der Downloads in den letzten 30 Tagen. Klicken Sie hier, um die "
+#~ "Download-Statistiken für diese Anwendung anzuzeigen."
 
 #~ msgid "Remote repo name"
 #~ msgstr "Namen des Repository"
@@ -4140,12 +4979,6 @@ msgstr ""
 
 #~ msgid "Maximize Upper Bound"
 #~ msgstr "Obere Grenze vergrößern"
-
-#~ msgid "Installing"
-#~ msgstr "Wird installiert"
-
-#~ msgid "Removing"
-#~ msgstr "Wird entfernt"
 
 #~ msgid "Transactions Will Appear Here"
 #~ msgstr "Transaktionen werden hier erscheinen"
@@ -4201,5 +5034,4 @@ msgstr ""
 #~ msgstr "Übereinstimmung mit regulären Ausdrücken"
 
 #~ msgid "Hide filtering and sorting behind a crossfade effect"
-#~ msgstr ""
-#~ "Filterung und Sortierung hinter einem Überblendungseffekt verstecken"
+#~ msgstr "Filterung und Sortierung hinter einem Überblendungseffekt verstecken"
