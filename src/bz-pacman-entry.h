@@ -31,6 +31,11 @@ G_BEGIN_DECLS
 /* An AppImage in ~/Applications (Flamingo Files installs them there): its
  * file's name is the entry's; removing it deletes the file */
 #define BZ_PACMAN_APPIMAGE_REPO   "appimage"
+/* An app in the menu that no package manager the Store knows installed (a
+ * program built and installed by hand into ~/.local or /usr/local): its
+ * .desktop file's name, without ".desktop", is the entry's. The Store opens
+ * it; updating and removing it are for whatever installed it */
+#define BZ_PACMAN_DESKTOP_REPO    "desktop"
 
 #define BZ_TYPE_PACMAN_ENTRY (bz_pacman_entry_get_type ())
 G_DECLARE_FINAL_TYPE (BzPacmanEntry, bz_pacman_entry, BZ, PACMAN_ENTRY, BzEntry)
@@ -65,6 +70,9 @@ bz_pacman_entry_is_appimage (BzPacmanEntry *self);
 
 gboolean
 bz_pacman_entry_is_github (BzPacmanEntry *self);
+
+gboolean
+bz_pacman_entry_is_desktop (BzPacmanEntry *self);
 
 /* ~/Applications, where the AppImages are */
 char *

@@ -2139,6 +2139,264 @@ add_local_entries (GPtrArray  *entries,
     }
 }
 
+/* ------------------------------------------------------------------ */
+/* Apps installed by hand: in the menu, no package manager's */
+
+typedef struct
+{
+  char *id;   /* the .desktop file's name, without ".desktop" */
+  char *path;
+} DesktopApp;
+
+static void
+desktop_app_free (DesktopApp *app)
+{
+  /* (one handed on from the candidates leaves NULL there) */
+  if (app == NULL)
+    return;
+  g_free (app->id);
+  g_free (app->path);
+  g_free (app);
+}
+
+/* Whether a menu entry is another installer's own (an AppImage's, a GitHub
+ * app's, a web app's, a game's of Steam, a Distrobox's, a Flatpak's): those
+ * are listed by their own, or are not apps of this system */
+static gboolean
+someone_elses (const char *file,
+               GKeyFile   *keys)
+{
+  g_autofree char *exec = g_key_file_get_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_EXEC, NULL);
+  g_autofree char *apps = bz_appimage_dir ();
+
+  if (g_str_has_prefix (file, "flamingo-github-") || g_key_file_has_key (keys, G_KEY_FILE_DESKTOP_GROUP, "X-Flatpak", NULL))
+    return TRUE;
+  if (exec == NULL)
+    return TRUE;
+  return strstr (exec, apps) != NULL || strstr (exec, "steam://") != NULL || strstr (exec, "--app-id=") != NULL ||
+         strstr (exec, "distrobox") != NULL || strstr (exec, "flatpak run") != NULL || strstr (exec, "snap run") != NULL ||
+         strstr (exec, ".AppImage") != NULL || strstr (exec, ".appimage") != NULL;
+}
+
+/* The menu's apps (shown, programs) that no package manager installed:
+ * those in the user's and /usr/local's applications folders, and on pacman
+ * systems the system folders' that no package owns (pacman -Qo); a file
+ * that only stands in for a package's or a Flatpak's (the same name in a
+ * system folder or Flatpak's exports) is that one's. As DesktopApps */
+static GPtrArray *
+desktop_apps (GCancellable *cancellable)
+{
+  GPtrArray *out                   = g_ptr_array_new_with_free_func ((GDestroyNotify) desktop_app_free);
+  g_autoptr (GHashTable) seen      = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  g_autoptr (GHashTable) packaged  = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  g_autoptr (GPtrArray) dirs       = g_ptr_array_new_with_free_func (g_free);
+  g_autoptr (GPtrArray) candidates = g_ptr_array_new_with_free_func ((GDestroyNotify) desktop_app_free);
+  g_autoptr (GPtrArray) to_ask     = g_ptr_array_new_with_free_func (g_free);
+  const char *const *system        = g_get_system_data_dirs ();
+
+  g_ptr_array_add (dirs, g_build_filename (g_get_user_data_dir (), "applications", NULL));
+  for (guint i = 0; system[i] != NULL; i++)
+    g_ptr_array_add (dirs, g_build_filename (system[i], "applications", NULL));
+
+  for (guint d = 0; d < dirs->len; d++)
+    {
+      const char *dir           = g_ptr_array_index (dirs, d);
+      g_autoptr (GDir) handle   = NULL;
+      const char *file          = NULL;
+      gboolean flatpaks         = strstr (dir, "/flatpak/exports/") != NULL || strstr (dir, "/snapd/") != NULL;
+      gboolean user             = d == 0;
+      gboolean local            = g_str_has_prefix (dir, "/usr/local/");
+
+      if ((handle = g_dir_open (dir, 0, NULL)) == NULL)
+        continue;
+      while ((file = g_dir_read_name (handle)) != NULL)
+        {
+          g_autofree char *path   = NULL;
+          g_autoptr (GKeyFile) keys = NULL;
+          g_autofree char *type   = NULL;
+          DesktopApp      *app    = NULL;
+
+          if (!g_str_has_suffix (file, ".desktop"))
+            continue;
+          /* (a name seen in an earlier folder of the search order) */
+          if (g_hash_table_contains (seen, file))
+            continue;
+          g_hash_table_add (seen, g_strdup (file));
+          path = g_build_filename (dir, file, NULL);
+          /* (what Flatpak or Snap put there, and the system folders'
+           * where pacman cannot say who owns them, are someone's) */
+          if (flatpaks || (!user && !local && package_manager () != PM_PACMAN))
+            {
+              g_hash_table_add (packaged, g_strdup (file));
+              continue;
+            }
+          keys = g_key_file_new ();
+          if (!g_key_file_load_from_file (keys, path, G_KEY_FILE_NONE, NULL) ||
+              g_key_file_get_boolean (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NO_DISPLAY, NULL) ||
+              g_key_file_get_boolean (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_HIDDEN, NULL))
+            continue;
+          type = g_key_file_get_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_TYPE, NULL);
+          if (g_strcmp0 (type, G_KEY_FILE_DESKTOP_TYPE_APPLICATION) != 0 || someone_elses (file, keys))
+            continue;
+          app       = g_new0 (DesktopApp, 1);
+          app->id   = g_strndup (file, strlen (file) - strlen (".desktop"));
+          app->path = g_steal_pointer (&path);
+          if (!user && !local)
+            g_ptr_array_add (to_ask, g_strdup (app->path));
+          g_ptr_array_add (candidates, app);
+        }
+    }
+
+  /* (the system folders' ones a package owns, asked all at once: pacman
+   * says "is owned by" for each of those) */
+  if (to_ask->len > 0)
+    {
+      g_autoptr (GStrvBuilder) argv     = g_strv_builder_new ();
+      g_auto (GStrv) args               = NULL;
+      g_autoptr (GSubprocess) sub       = NULL;
+      g_autofree char *stdout_buf       = NULL;
+
+      g_strv_builder_add_many (argv, "pacman", "-Qo", NULL);
+      for (guint i = 0; i < to_ask->len; i++)
+        g_strv_builder_add (argv, g_ptr_array_index (to_ask, i));
+      args = g_strv_builder_end (argv);
+      sub  = g_subprocess_newv ((const char *const *) args, G_SUBPROCESS_FLAGS_STDOUT_PIPE | G_SUBPROCESS_FLAGS_STDERR_SILENCE, NULL);
+      if (sub != NULL && g_subprocess_communicate_utf8 (sub, NULL, cancellable, &stdout_buf, NULL, NULL))
+        {
+          g_auto (GStrv) lines = g_strsplit (stdout_buf != NULL ? stdout_buf : "", "\n", -1);
+
+          for (guint i = 0; lines[i] != NULL; i++)
+            {
+              const char *owned = strstr (lines[i], " is owned by ");
+
+              if (owned != NULL)
+                {
+                  g_autofree char *owned_path = g_strndup (lines[i], owned - lines[i]);
+                  g_autofree char *base       = g_path_get_basename (owned_path);
+
+                  g_hash_table_add (packaged, g_steal_pointer (&base));
+                }
+            }
+        }
+      else
+        /* (pacman did not answer: none of the system's is taken as by hand) */
+        for (guint i = 0; i < to_ask->len; i++)
+          g_hash_table_add (packaged, g_path_get_basename (g_ptr_array_index (to_ask, i)));
+    }
+
+  for (guint i = 0; i < candidates->len; i++)
+    {
+      DesktopApp      *app  = g_ptr_array_index (candidates, i);
+      g_autofree char *file = g_strconcat (app->id, ".desktop", NULL);
+
+      if (g_hash_table_contains (packaged, file))
+        continue;
+      /* (a stand-in for a package's or a Flatpak's under the same name) */
+      {
+        gboolean shadows = FALSE;
+
+        for (guint d = 1; d < dirs->len && !shadows; d++)
+          {
+            g_autofree char *other = g_build_filename (g_ptr_array_index (dirs, d), file, NULL);
+
+            shadows = g_strcmp0 (other, app->path) != 0 && g_file_test (other, G_FILE_TEST_EXISTS) &&
+                      !g_str_has_prefix (other, "/usr/local/");
+          }
+        if (shadows)
+          continue;
+      }
+      g_ptr_array_add (out, g_steal_pointer (&g_ptr_array_index (candidates, i)));
+    }
+  return out;
+}
+
+/* A themed icon's file (hicolor, or pixmaps), or @icon itself if a path */
+static char *
+themed_icon_file (const char *icon)
+{
+  static const char *sizes[]  = { "scalable", "512x512", "256x256", "192x192", "128x128", "96x96", "64x64", "48x48", NULL };
+  g_autoptr (GPtrArray) bases = g_ptr_array_new_with_free_func (g_free);
+  const char *const *system   = g_get_system_data_dirs ();
+
+  if (icon == NULL || *icon == '\0')
+    return NULL;
+  if (g_path_is_absolute (icon))
+    return g_file_test (icon, G_FILE_TEST_IS_REGULAR) ? g_strdup (icon) : NULL;
+  g_ptr_array_add (bases, g_build_filename (g_get_user_data_dir (), "icons", NULL));
+  g_ptr_array_add (bases, g_build_filename (g_get_home_dir (), ".icons", NULL));
+  for (guint i = 0; system[i] != NULL; i++)
+    g_ptr_array_add (bases, g_build_filename (system[i], "icons", NULL));
+  for (guint b = 0; b < bases->len; b++)
+    for (guint k = 0; sizes[k] != NULL; k++)
+      for (guint e = 0; e < 2; e++)
+        {
+          g_autofree char *name = g_strconcat (icon, e == 0 ? ".svg" : ".png", NULL);
+          g_autofree char *path = g_build_filename (g_ptr_array_index (bases, b), "hicolor", sizes[k], "apps", name, NULL);
+
+          if (g_file_test (path, G_FILE_TEST_IS_REGULAR))
+            return g_steal_pointer (&path);
+        }
+  for (guint i = 0; system[i] != NULL; i++)
+    for (guint e = 0; e < 2; e++)
+      {
+        g_autofree char *name = g_strconcat (icon, e == 0 ? ".svg" : ".png", NULL);
+        g_autofree char *path = g_build_filename (system[i], "pixmaps", name, NULL);
+
+        if (g_file_test (path, G_FILE_TEST_IS_REGULAR))
+          return g_steal_pointer (&path);
+      }
+  return NULL;
+}
+
+/* The apps installed by hand, as installed entries: named, described and
+ * drawn as their menu entries say */
+static void
+add_desktop_entries (GPtrArray    *entries,
+                     GCancellable *cancellable)
+{
+  g_autoptr (GPtrArray) apps = desktop_apps (cancellable);
+
+  for (guint i = 0; i < apps->len; i++)
+    {
+      DesktopApp      *app       = g_ptr_array_index (apps, i);
+      g_autoptr (GKeyFile) keys  = g_key_file_new ();
+      g_autofree char *title     = NULL;
+      g_autofree char *comment   = NULL;
+      g_autofree char *icon      = NULL;
+      g_autofree char *icon_path = NULL;
+      BzEntry         *entry     = NULL;
+
+      if (!g_key_file_load_from_file (keys, app->path, G_KEY_FILE_NONE, NULL))
+        continue;
+      title   = g_key_file_get_locale_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NAME, NULL, NULL);
+      comment = g_key_file_get_locale_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_COMMENT, NULL, NULL);
+      icon    = g_key_file_get_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_ICON, NULL);
+      entry   = make_entry (BZ_PACMAN_DESKTOP_REPO, app->id, app->id, NULL, NULL,
+                            comment != NULL ? comment : _ ("An app installed by hand"), NULL);
+      if (entry == NULL)
+        continue;
+      g_object_set (entry,
+                    "title", title != NULL && *title != '\0' ? title : app->id,
+                    "id", app->id,
+                    "reinstallable", FALSE,
+                    "searchable", FALSE,
+                    NULL);
+      bz_pacman_entry_set_gui (BZ_PACMAN_ENTRY (entry), TRUE);
+      if ((icon_path = themed_icon_file (icon)) != NULL)
+        {
+          g_autofree char *module_dir      = bz_dup_module_dir ();
+          g_autofree char *hash            = g_compute_checksum_for_string (G_CHECKSUM_MD5, icon_path, -1);
+          g_autofree char *cache_name      = g_strdup_printf ("desktop-icon-%s%s", hash, g_str_has_suffix (icon_path, ".svg") ? ".svg" : ".png");
+          g_autoptr (GFile) source         = g_file_new_for_path (icon_path);
+          g_autoptr (GFile) cache_into     = g_file_new_build_filename (module_dir, bz_entry_get_unique_id_checksum (entry), cache_name, NULL);
+          g_autoptr (BzAsyncTexture) image = bz_async_texture_new_lazy (source, cache_into);
+
+          g_object_set (entry, "icon-paintable", image, NULL);
+        }
+      g_ptr_array_add (entries, entry);
+    }
+}
+
 /* Whether pacman recorded @name @version as installed for itself (not as
  * another package's dependency): its local database's %REASON% */
 static gboolean
@@ -2469,9 +2727,10 @@ retrieve_entries_fiber (TaskData *data)
 
   add_local_entries (entries, foreign, sync);
   add_repo_app_entries (entries, sync, local);
+  add_desktop_entries (entries, data->cancellable);
   add_appimage_entries (entries);
   add_github_entries (entries);
-  g_debug ("%u entries of pacman's repositories, the AUR and ~/Applications", entries->len);
+  g_debug ("%u entries of pacman's repositories, the AUR, ~/Applications and the menu", entries->len);
 
   /* (an installed one no catalogue gave an icon: the one it installed) */
   for (guint i = 0; i < entries->len; i++)
@@ -2563,6 +2822,14 @@ retrieve_install_ids_fiber (TaskData *data)
 
     for (guint i = 0; i < files->len; i++)
       g_hash_table_replace (ids, bz_pacman_format_unique (BZ_PACMAN_APPIMAGE_REPO, g_ptr_array_index (files, i)),
+                            g_strdup (""));
+  }
+  /* (the apps installed by hand) */
+  {
+    g_autoptr (GPtrArray) apps = desktop_apps (data->cancellable);
+
+    for (guint i = 0; i < apps->len; i++)
+      g_hash_table_replace (ids, bz_pacman_format_unique (BZ_PACMAN_DESKTOP_REPO, ((DesktopApp *) g_ptr_array_index (apps, i))->id),
                             g_strdup (""));
   }
   /* (the apps from GitHub repositories) */
@@ -3236,6 +3503,12 @@ repository_entries (GPtrArray   *entries,
             errored, g_object_ref (entry),
             g_error_new (G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
                          _ ("%s is an AppImage: open it in Files to install it"),
+                         bz_pacman_entry_get_name (entry)));
+      else if (bz_pacman_entry_is_desktop (entry))
+        g_hash_table_replace (
+            errored, g_object_ref (entry),
+            g_error_new (G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                         _ ("%s was installed by hand: update or remove it the way it was installed"),
                          bz_pacman_entry_get_name (entry)));
       else if (!bz_pacman_entry_is_aur (entry))
         g_ptr_array_add (repo_entries, g_object_ref (entry));
@@ -4100,6 +4373,16 @@ transaction_fiber (TransactionData *data)
     {
       BzPacmanEntry *entry = g_ptr_array_index (data->removals, i);
 
+      /* (installed by hand: not the Store's to remove) */
+      if (bz_pacman_entry_is_desktop (entry))
+        {
+          g_hash_table_replace (
+              errored, g_object_ref (entry),
+              g_error_new (G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
+                           _ ("%s was installed by hand: update or remove it the way it was installed"),
+                           bz_pacman_entry_get_name (entry)));
+          continue;
+        }
       /* (another system's AUR packages: the Arch container's) */
       g_ptr_array_add (bz_pacman_entry_is_appimage (entry)  ? appimages
                        : bz_pacman_entry_is_github (entry) ? github_removals

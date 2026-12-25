@@ -579,6 +579,14 @@ bz_pacman_entry_is_appimage (BzPacmanEntry *self)
   return g_strcmp0 (self->repo, BZ_PACMAN_APPIMAGE_REPO) == 0;
 }
 
+/* An app installed by hand (BZ_PACMAN_DESKTOP_REPO) */
+gboolean
+bz_pacman_entry_is_desktop (BzPacmanEntry *self)
+{
+  g_return_val_if_fail (BZ_IS_PACMAN_ENTRY (self), FALSE);
+  return g_strcmp0 (self->repo, BZ_PACMAN_DESKTOP_REPO) == 0;
+}
+
 /* An app installed from a GitHub repository's releases (bz-github-apps.c) */
 gboolean
 bz_pacman_entry_is_github (BzPacmanEntry *self)
@@ -606,6 +614,20 @@ bz_pacman_entry_launch (BzPacmanEntry *self,
   g_autoptr (GSubprocess) subprocess = NULL;
 
   g_return_val_if_fail (BZ_IS_PACMAN_ENTRY (self), FALSE);
+
+  /* (installed by hand: its menu entry) */
+  if (bz_pacman_entry_is_desktop (self))
+    {
+      g_autofree char *desktop_id   = g_strconcat (self->name, ".desktop", NULL);
+      g_autoptr (GDesktopAppInfo) info = g_desktop_app_info_new (desktop_id);
+
+      if (info == NULL)
+        {
+          g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_FOUND, _ ("%s is no longer in the menu"), self->name);
+          return FALSE;
+        }
+      return g_app_info_launch (G_APP_INFO (info), NULL, NULL, error);
+    }
 
   /* (an AppImage: the file itself) */
   if (bz_pacman_entry_is_appimage (self))
