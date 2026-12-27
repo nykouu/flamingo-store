@@ -67,7 +67,13 @@ typedef struct
   guint    idx;
   double   val;
   gboolean pictured; /* it has a thumbnail: those that do come first (Flamingo Store) */
+  guint    tier;     /* 0: its name is what was asked for; 1: the rest; 2: an AUR
+                      * package only half matching (Flamingo Store) */
 } Score;
+
+static gboolean
+names_match (const char *query,
+             const char *name);
 
 static gint
 cmp_scores (Score *a,
@@ -662,6 +668,7 @@ query_sub_task_fiber (QuerySubTaskData *data)
       const char   *id                = NULL;
       const char   *title             = NULL;
       double        score             = 0.0;
+      guint         tier              = 1;
 
       group  = g_ptr_array_index (shallow_mirror, work_offset + i);
       locker = bz_entry_group_lock (group);
@@ -701,6 +708,17 @@ query_sub_task_fiber (QuerySubTaskData *data)
           if (bz_entry_group_is_aur_only_locked (group) &&
               !bz_entry_group_get_has_metadata (group))
             score *= 0.6;
+
+          /* An app whose name is what was asked for (each word of the
+           * search a word of its name, or most of one: "vesktop" finds
+           * vesktop-bin) comes first, wherever it is from; and an AUR
+           * package whose name is not comes after every Flatpak and
+           * repository app, as the AUR is full of packages that only
+           * mention what was searched for (Flamingo Store) */
+          if (names_match (query_utf8, title) || names_match (query_utf8, id))
+            tier = 0;
+          else if (bz_entry_group_is_aur_only_locked (group))
+            tier = 2;
         }
 
       for (guint j = 0; j < active_biases->len; j++)
@@ -734,6 +752,7 @@ query_sub_task_fiber (QuerySubTaskData *data)
           append.idx      = work_offset + i;
           append.val      = score;
           append.pictured = bz_entry_group_get_has_thumbnail (group);
+          append.tier     = score >= (double) G_MAXINT ? 0 : tier;
           g_array_append_val (scores_out, append);
         }
     }
@@ -884,10 +903,57 @@ static gint
 cmp_scores (Score *a,
             Score *b)
 {
-  /* (an app without a thumbnail after every app with one, Flamingo Store) */
+  /* (by tier, then an app without a thumbnail after every app with one,
+   * Flamingo Store) */
+  if (a->tier != b->tier)
+    return a->tier < b->tier ? -1 : 1;
   if (!!a->pictured != !!b->pictured)
     return a->pictured ? -1 : 1;
   return (b->val - a->val < 0.0) ? -1 : 1;
+}
+
+/* Does every word of the search match a word of this name, whole or for
+ * most of it (at least 3 of its letters in 4)? A name's words are split at
+ * spaces, dashes, underscores, dots and the id's "aur:" (Flamingo Store) */
+static gboolean
+names_match (const char *query,
+             const char *name)
+{
+  g_autofree char *q      = NULL;
+  g_autofree char *n      = NULL;
+  g_auto (GStrv) qwords   = NULL;
+  g_auto (GStrv) nwords   = NULL;
+  guint            qcount = 0;
+
+  if (query == NULL || name == NULL || *query == '\0' || *name == '\0')
+    return FALSE;
+
+  q = g_utf8_strdown (query, -1);
+  n = g_utf8_strdown (name, -1);
+  g_strdelimit (q, "-_.:", ' ');
+  g_strdelimit (n, "-_.:/", ' ');
+  qwords = g_strsplit_set (q, " \t", -1);
+  nwords = g_strsplit_set (n, " \t", -1);
+
+  for (char **qw = qwords; *qw != NULL; qw++)
+    {
+      glong    qlen  = g_utf8_strlen (*qw, -1);
+      gboolean found = FALSE;
+
+      if (qlen == 0)
+        continue;
+      qcount++;
+      for (char **nw = nwords; *nw != NULL && !found; nw++)
+        {
+          glong nlen = g_utf8_strlen (*nw, -1);
+
+          if (nlen > 0 && strstr (*nw, *qw) != NULL && qlen * 4 >= nlen * 3)
+            found = TRUE;
+        }
+      if (!found)
+        return FALSE;
+    }
+  return qcount > 0;
 }
 
 /* End of bz-search-engine.c */
