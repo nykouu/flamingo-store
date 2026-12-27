@@ -21,7 +21,10 @@
 #define G_LOG_DOMAIN  "BAZAAR::ENTRY-GROUP"
 #define BAZAAR_MODULE "entry-group"
 
+#include <string.h>
+
 #include "bz-entry-group.h"
+#include "bz-pacman-entry.h"
 #include "env.h"
 #include "io.h"
 #include "bz-size-result.h"
@@ -79,6 +82,11 @@ struct _BzEntryGroup
   /* an AUR package's project gave its metadata (Flamingo Store) */
   gboolean has_metadata;
   gboolean has_thumbnail;
+  /* (an entry of it is an app with a window: bz_entry_group_is_graphical) */
+  gboolean gui;
+  /* (FALSE for a listing read from a cache written before "gui" was:
+   * taken as graphical until the next refresh writes it) */
+  gboolean gui_known;
   gboolean is_addon;
 
   guint64 user_data_size;
@@ -1022,6 +1030,13 @@ bz_entry_group_add (BzEntryGroup *self,
   if (is_addon)
     self->is_addon = TRUE;
 
+  /* (graphical, for the search's Type filter, Flamingo Store) */
+  if (!is_addon &&
+      (BZ_IS_PACMAN_ENTRY (entry) ? bz_pacman_entry_is_gui (BZ_PACMAN_ENTRY (entry))
+                                  : bz_entry_is_of_kinds (entry, BZ_ENTRY_KIND_APPLICATION)))
+    self->gui = TRUE;
+  self->gui_known = TRUE;
+
   if (self->id == NULL)
     {
       self->id        = g_strdup (bz_entry_get_id (entry));
@@ -1316,6 +1331,86 @@ is_aur_only_unlocked (BzEntryGroup *self)
     if (!g_str_has_prefix (gtk_string_list_get_string (self->unique_ids, i), "PACMAN::aur::"))
       return FALSE;
   return n > 0;
+}
+
+/* The sources of its entries, by their unique IDs: a Flatpak's remote
+ * (Flathub's, or another's), a package's repository (the AUR, the Snap
+ * Store, AppImages and GitHub's releases, or the system's own) */
+BzSourceFlags
+bz_entry_group_get_sources (BzEntryGroup *self)
+{
+  g_autoptr (GMutexLocker) locker = NULL;
+  BzSourceFlags flags             = BZ_SOURCE_NONE;
+  guint         n                 = 0;
+
+  g_return_val_if_fail (BZ_IS_ENTRY_GROUP (self), BZ_SOURCE_NONE);
+  locker = g_mutex_locker_new (&self->mutex);
+  n      = g_list_model_get_n_items (G_LIST_MODEL (self->unique_ids));
+  for (guint i = 0; i < n; i++)
+    {
+      const char *uid = gtk_string_list_get_string (self->unique_ids, i);
+
+      if (g_str_has_prefix (uid, "FLATPAK-"))
+        {
+          const char *remote = strstr (uid, "::");
+
+          flags |= remote != NULL && g_str_has_prefix (remote + 2, "flathub") ? BZ_SOURCE_FLATHUB : BZ_SOURCE_FLATPAK_OTHER;
+        }
+      else if (g_str_has_prefix (uid, BZ_PACMAN_UNIQUE_ID_SCOPE "::"))
+        {
+          const char *repo = uid + strlen (BZ_PACMAN_UNIQUE_ID_SCOPE "::");
+
+          if (g_str_has_prefix (repo, BZ_PACMAN_AUR_REPO "::"))
+            flags |= BZ_SOURCE_AUR;
+          else if (g_str_has_prefix (repo, BZ_PACMAN_SNAP_REPO "::"))
+            flags |= BZ_SOURCE_SNAP;
+          else if (g_str_has_prefix (repo, BZ_PACMAN_APPIMAGE_REPO "::") ||
+                   g_str_has_prefix (repo, "github::"))
+            flags |= BZ_SOURCE_APPIMAGE;
+          /* (installed by hand: none of these) */
+          else if (!g_str_has_prefix (repo, BZ_PACMAN_DESKTOP_REPO "::"))
+            flags |= BZ_SOURCE_SYSTEM;
+        }
+    }
+  return flags;
+}
+
+/* One of its entries is a Flatpak of one of these remotes (by name) */
+gboolean
+bz_entry_group_has_flatpak_remote (BzEntryGroup *self,
+                                   GHashTable   *remotes)
+{
+  g_autoptr (GMutexLocker) locker = NULL;
+  guint n                         = 0;
+
+  g_return_val_if_fail (BZ_IS_ENTRY_GROUP (self), FALSE);
+  if (remotes == NULL || g_hash_table_size (remotes) == 0)
+    return FALSE;
+  locker = g_mutex_locker_new (&self->mutex);
+  n      = g_list_model_get_n_items (G_LIST_MODEL (self->unique_ids));
+  for (guint i = 0; i < n; i++)
+    {
+      const char      *uid    = gtk_string_list_get_string (self->unique_ids, i);
+      const char      *start  = g_str_has_prefix (uid, "FLATPAK-") ? strstr (uid, "::") : NULL;
+      const char      *end    = start != NULL ? strstr (start + 2, "::") : NULL;
+      g_autofree char *remote = end != NULL ? g_strndup (start + 2, end - start - 2) : NULL;
+
+      if (remote != NULL && g_hash_table_contains (remotes, remote))
+        return TRUE;
+    }
+  return FALSE;
+}
+
+/* An app with a window: a Flatpak application, or a package that is one
+ * (its AppStream component, or the AUR's list says it is) */
+gboolean
+bz_entry_group_is_graphical (BzEntryGroup *self)
+{
+  g_autoptr (GMutexLocker) locker = NULL;
+
+  g_return_val_if_fail (BZ_IS_ENTRY_GROUP (self), TRUE);
+  locker = g_mutex_locker_new (&self->mutex);
+  return self->gui || !self->gui_known;
 }
 
 /* Only snaps (Snap Support): as the AUR's, the search puts those whose
@@ -1801,6 +1896,8 @@ bz_entry_group_serialize (BzEntryGroup    *self,
                          g_variant_new_boolean (self->is_verified));
   g_variant_builder_add (builder, "{sv}", "is-addon",
                          g_variant_new_boolean (self->is_addon));
+  g_variant_builder_add (builder, "{sv}", "gui",
+                         g_variant_new_boolean (self->gui));
   g_variant_builder_add (builder, "{sv}", "searchable",
                          g_variant_new_boolean (self->searchable));
   g_variant_builder_add (builder, "{sv}", "read-only",
@@ -1926,6 +2023,11 @@ bz_entry_group_deserialize (BzEntryGroup *self,
         self->is_verified = g_variant_get_boolean (value);
       else if (g_strcmp0 (key, "is-addon") == 0)
         self->is_addon = g_variant_get_boolean (value);
+      else if (g_strcmp0 (key, "gui") == 0)
+        {
+          self->gui       = g_variant_get_boolean (value);
+          self->gui_known = TRUE;
+        }
       else if (g_strcmp0 (key, "searchable") == 0)
         self->searchable = g_variant_get_boolean (value);
       else if (g_strcmp0 (key, "read-only") == 0)

@@ -4384,6 +4384,49 @@ msgstr "Rien d’installé à supprimer n’a été trouvé"
 msgid "Nothing to install was found"
 msgstr "Rien à installer n’a été trouvé"
 
+#: src/bz-search-filter-popover.blp
+msgid "Type"
+msgstr "Type"
+
+#: src/bz-search-filter-popover.blp
+msgid "_Apps"
+msgstr "_Applications"
+
+#: src/bz-search-filter-popover.blp
+msgid "Only apps with a window"
+msgstr "Seulement les applications avec une fenêtre"
+
+#: src/bz-search-filter-popover.blp
+msgid "_Command Line"
+msgstr "Ligne de _commande"
+
+#: src/bz-search-filter-popover.blp
+msgid ""
+"Only programs without a window: command-line tools, services, libraries"
+msgstr ""
+"Seulement les programmes sans fenêtre : outils en ligne de commande, "
+"services, bibliothèques"
+
+#: src/bz-search-filter-popover.blp
+msgid "Sources"
+msgstr "Sources"
+
+#: src/bz-search-filter-popover.blp
+msgid "Flathub"
+msgstr "Flathub"
+
+#: src/bz-search-filter-popover.blp
+msgid "Other Flatpak Remotes"
+msgstr "Autres dépôts Flatpak"
+
+#: src/bz-search-filter-popover.blp
+msgid "System Packages"
+msgstr "Paquets du système"
+
+#: src/bz-search-filter-popover.blp
+msgid "AppImages and Releases"
+msgstr "AppImages et versions publiées"
+
 #~ msgid "Bazaar"
 #~ msgstr "Bazaar"
 

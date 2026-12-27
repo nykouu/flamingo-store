@@ -19,6 +19,7 @@
  */
 #pragma once
 #include "bz-category-flags.h"
+#include "bz-entry-group.h"
 #include <gtk/gtk.h>
 
 G_BEGIN_DECLS
@@ -44,6 +45,15 @@ bz_search_filter_popover_get_only_non_eol (BzSearchFilterPopover *self);
 
 gboolean
 bz_search_filter_popover_get_only_mobile (BzSearchFilterPopover *self);
+
+int
+bz_search_filter_popover_get_kind (BzSearchFilterPopover *self);
+
+BzSourceFlags
+bz_search_filter_popover_get_sources (BzSearchFilterPopover *self);
+
+GHashTable *
+bz_search_filter_popover_get_remotes (BzSearchFilterPopover *self);
 
 void
 bz_search_filter_popover_clear (BzSearchFilterPopover *self);

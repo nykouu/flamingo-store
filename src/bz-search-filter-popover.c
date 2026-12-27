@@ -26,7 +26,9 @@
 #include "bz-category-flags.h"
 #include "bz-flathub-category.h"
 #include "bz-flathub-state.h"
+#include "bz-repository.h"
 #include "bz-search-filter-popover.h"
+#include "bz-snap.h"
 #include "bz-state-info.h"
 
 struct _BzSearchFilterPopover
@@ -38,6 +40,12 @@ struct _BzSearchFilterPopover
   gboolean        only_free;
   gboolean        only_non_eol;
   gboolean        only_mobile;
+  /* Type: 0 any, 1 apps with a window, 2 programs without one; Sources:
+   * any of these (none: all) (Flamingo Store) */
+  int             kind;
+  BzSourceFlags   sources;
+  /* Flatpak remotes other than Flathub, each its own button: their names */
+  GHashTable     *remotes;
   gboolean        has_active_filters;
   gboolean        state_forced_verified;
   gboolean        state_forced_free;
@@ -48,6 +56,13 @@ struct _BzSearchFilterPopover
   GtkWidget  *free_button;
   GtkWidget  *non_eol_button;
   GtkWidget  *mobile_button;
+  GtkWidget  *apps_button;
+  GtkWidget  *cli_button;
+  AdwWrapBox *sources_box;
+  GtkWidget  *flathub_button;
+  GPtrArray  *remote_buttons;
+  GtkWidget  *aur_button;
+  GtkWidget  *snap_button;
 };
 
 G_DEFINE_FINAL_TYPE (BzSearchFilterPopover, bz_search_filter_popover, GTK_TYPE_POPOVER)
@@ -60,6 +75,9 @@ enum
   PROP_ONLY_FREE,
   PROP_ONLY_NON_EOL,
   PROP_ONLY_MOBILE,
+  PROP_KIND,
+  PROP_SOURCES,
+  PROP_REMOTES,
   PROP_HAS_ACTIVE_FILTERS,
   LAST_PROP
 };
@@ -83,6 +101,11 @@ static void on_category_button_clicked (GtkButton *button,
 static void rebuild_category_buttons (BzSearchFilterPopover *self);
 static void on_filter_button_clicked (GtkButton *button,
                                       gpointer   user_data);
+static void on_kind_button_clicked (GtkButton *button,
+                                    gpointer   user_data);
+static void on_source_button_clicked (GtkButton *button,
+                                      gpointer   user_data);
+static void sync_sources_shown (BzSearchFilterPopover *self);
 
 static void
 bz_search_filter_popover_dispose (GObject *object)
@@ -96,6 +119,8 @@ bz_search_filter_popover_dispose (GObject *object)
     g_signal_handlers_disconnect_by_data (state, self);
 
   gtk_widget_dispose_template (GTK_WIDGET (object), BZ_TYPE_SEARCH_FILTER_POPOVER);
+  g_clear_pointer (&self->remotes, g_hash_table_unref);
+  g_clear_pointer (&self->remote_buttons, g_ptr_array_unref);
 
   G_OBJECT_CLASS (bz_search_filter_popover_parent_class)->dispose (object);
 }
@@ -124,6 +149,15 @@ bz_search_filter_popover_get_property (GObject    *object,
       break;
     case PROP_ONLY_MOBILE:
       g_value_set_boolean (value, self->only_mobile);
+      break;
+    case PROP_KIND:
+      g_value_set_int (value, self->kind);
+      break;
+    case PROP_SOURCES:
+      g_value_set_uint (value, self->sources);
+      break;
+    case PROP_REMOTES:
+      g_value_set_uint (value, g_hash_table_size (self->remotes));
       break;
     case PROP_HAS_ACTIVE_FILTERS:
       g_value_set_boolean (value, self->has_active_filters);
@@ -181,6 +215,28 @@ bz_search_filter_popover_class_init (BzSearchFilterPopoverClass *klass)
           FALSE,
           G_PARAM_READABLE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
 
+  props[PROP_KIND] =
+      g_param_spec_int (
+          "kind",
+          NULL, NULL,
+          0, 2, 0,
+          G_PARAM_READABLE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
+  props[PROP_SOURCES] =
+      g_param_spec_uint (
+          "sources",
+          NULL, NULL,
+          0, G_MAXUINT, 0,
+          G_PARAM_READABLE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
+  /* (how many are chosen: notified when they change) */
+  props[PROP_REMOTES] =
+      g_param_spec_uint (
+          "remotes",
+          NULL, NULL,
+          0, G_MAXUINT, 0,
+          G_PARAM_READABLE | G_PARAM_STATIC_STRINGS | G_PARAM_EXPLICIT_NOTIFY);
+
   props[PROP_HAS_ACTIVE_FILTERS] =
       g_param_spec_boolean (
           "has-active-filters",
@@ -196,7 +252,15 @@ bz_search_filter_popover_class_init (BzSearchFilterPopoverClass *klass)
   gtk_widget_class_bind_template_child (widget_class, BzSearchFilterPopover, free_button);
   gtk_widget_class_bind_template_child (widget_class, BzSearchFilterPopover, non_eol_button);
   gtk_widget_class_bind_template_child (widget_class, BzSearchFilterPopover, mobile_button);
+  gtk_widget_class_bind_template_child (widget_class, BzSearchFilterPopover, apps_button);
+  gtk_widget_class_bind_template_child (widget_class, BzSearchFilterPopover, cli_button);
+  gtk_widget_class_bind_template_child (widget_class, BzSearchFilterPopover, sources_box);
+  gtk_widget_class_bind_template_child (widget_class, BzSearchFilterPopover, aur_button);
+  gtk_widget_class_bind_template_child (widget_class, BzSearchFilterPopover, flathub_button);
+  gtk_widget_class_bind_template_child (widget_class, BzSearchFilterPopover, snap_button);
   gtk_widget_class_bind_template_callback (widget_class, on_filter_button_clicked);
+  gtk_widget_class_bind_template_callback (widget_class, on_kind_button_clicked);
+  gtk_widget_class_bind_template_callback (widget_class, on_source_button_clicked);
 }
 
 static void
@@ -205,6 +269,8 @@ bz_search_filter_popover_init (BzSearchFilterPopover *self)
   BzStateInfo *state = NULL;
 
   gtk_widget_init_template (GTK_WIDGET (self));
+  self->remotes        = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  self->remote_buttons = g_ptr_array_new ();
 
   state = bz_state_info_get_default ();
   g_signal_connect_swapped (state, "notify::show-only-verified",
@@ -218,6 +284,11 @@ bz_search_filter_popover_init (BzSearchFilterPopover *self)
   sync_from_state (self, NULL);
 
   rebuild_category_buttons (self);
+
+  /* (the sources this system has, each time it opens: Snap Support may
+   * have been turned on) */
+  sync_sources_shown (self);
+  g_signal_connect (self, "show", G_CALLBACK (sync_sources_shown), NULL);
 }
 
 GtkWidget *
@@ -254,6 +325,28 @@ bz_search_filter_popover_get_only_non_eol (BzSearchFilterPopover *self)
   return self->only_non_eol;
 }
 
+int
+bz_search_filter_popover_get_kind (BzSearchFilterPopover *self)
+{
+  g_return_val_if_fail (BZ_IS_SEARCH_FILTER_POPOVER (self), 0);
+  return self->kind;
+}
+
+BzSourceFlags
+bz_search_filter_popover_get_sources (BzSearchFilterPopover *self)
+{
+  g_return_val_if_fail (BZ_IS_SEARCH_FILTER_POPOVER (self), BZ_SOURCE_NONE);
+  return self->sources;
+}
+
+/* The Flatpak remotes chosen (other than Flathub's), by name */
+GHashTable *
+bz_search_filter_popover_get_remotes (BzSearchFilterPopover *self)
+{
+  g_return_val_if_fail (BZ_IS_SEARCH_FILTER_POPOVER (self), NULL);
+  return self->remotes;
+}
+
 gboolean
 bz_search_filter_popover_get_only_mobile (BzSearchFilterPopover *self)
 {
@@ -275,6 +368,30 @@ bz_search_filter_popover_clear (BzSearchFilterPopover *self)
   if (!self->state_forced_non_eol)
     apply_filter_button (self, PROP_ONLY_NON_EOL, FALSE, FALSE);
   apply_filter_button (self, PROP_ONLY_MOBILE, FALSE, FALSE);
+
+  if (self->kind != 0)
+    {
+      self->kind = 0;
+      gtk_widget_remove_css_class (self->apps_button, "accent");
+      gtk_widget_remove_css_class (self->cli_button, "accent");
+      g_object_notify_by_pspec (G_OBJECT (self), props[PROP_KIND]);
+    }
+  if (self->sources != BZ_SOURCE_NONE)
+    {
+      self->sources = BZ_SOURCE_NONE;
+      for (child = gtk_widget_get_first_child (GTK_WIDGET (self->sources_box));
+           child != NULL;
+           child = gtk_widget_get_next_sibling (child))
+        gtk_widget_remove_css_class (child, "accent");
+      g_object_notify_by_pspec (G_OBJECT (self), props[PROP_SOURCES]);
+    }
+  if (g_hash_table_size (self->remotes) > 0)
+    {
+      g_hash_table_remove_all (self->remotes);
+      for (guint i = 0; i < self->remote_buttons->len; i++)
+        gtk_widget_remove_css_class (g_ptr_array_index (self->remote_buttons, i), "accent");
+      g_object_notify_by_pspec (G_OBJECT (self), props[PROP_REMOTES]);
+    }
 
   for (child = gtk_widget_get_first_child (GTK_WIDGET (self->wrap_box));
        child != NULL;
@@ -298,6 +415,9 @@ update_has_active_filters (BzSearchFilterPopover *self)
            (self->only_free && !self->state_forced_free) ||
            (self->only_non_eol && !self->state_forced_non_eol) ||
            self->only_mobile ||
+           self->kind != 0 ||
+           self->sources != BZ_SOURCE_NONE ||
+           g_hash_table_size (self->remotes) > 0 ||
            self->selected_categories != BZ_CATEGORY_FLAGS_NONE;
 
   if (self->has_active_filters == active)
@@ -412,6 +532,140 @@ on_filter_button_clicked (GtkButton *button,
     apply_filter_button (self, PROP_ONLY_MOBILE, !self->only_mobile, FALSE);
 
   update_has_active_filters (self);
+}
+
+/* Type: one of the two at most, clicked again to show both */
+static void
+on_kind_button_clicked (GtkButton *button,
+                        gpointer   user_data)
+{
+  BzSearchFilterPopover *self = BZ_SEARCH_FILTER_POPOVER (user_data);
+  int                    kind = g_str_equal (gtk_widget_get_name (GTK_WIDGET (button)), "gui") ? 1 : 2;
+
+  self->kind = self->kind == kind ? 0 : kind;
+  if (self->kind == 1)
+    gtk_widget_add_css_class (self->apps_button, "accent");
+  else
+    gtk_widget_remove_css_class (self->apps_button, "accent");
+  if (self->kind == 2)
+    gtk_widget_add_css_class (self->cli_button, "accent");
+  else
+    gtk_widget_remove_css_class (self->cli_button, "accent");
+  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_KIND]);
+  update_has_active_filters (self);
+}
+
+static BzSourceFlags
+source_of_name (const char *name)
+{
+  const struct
+  {
+    const char   *name;
+    BzSourceFlags flag;
+  } map[] = {
+    { "flathub", BZ_SOURCE_FLATHUB },
+    { "flatpak", BZ_SOURCE_FLATPAK_OTHER },
+    { "system", BZ_SOURCE_SYSTEM },
+    { "aur", BZ_SOURCE_AUR },
+    { "appimage", BZ_SOURCE_APPIMAGE },
+    { "snap", BZ_SOURCE_SNAP },
+  };
+
+  for (guint i = 0; i < G_N_ELEMENTS (map); i++)
+    if (g_strcmp0 (name, map[i].name) == 0)
+      return map[i].flag;
+  return BZ_SOURCE_NONE;
+}
+
+/* Sources: any number of them, a listing shown when one of its entries is
+ * from one */
+static void
+on_source_button_clicked (GtkButton *button,
+                          gpointer   user_data)
+{
+  BzSearchFilterPopover *self = BZ_SEARCH_FILTER_POPOVER (user_data);
+  BzSourceFlags          flag = source_of_name (gtk_widget_get_name (GTK_WIDGET (button)));
+
+  self->sources ^= flag;
+  if (self->sources & flag)
+    gtk_widget_add_css_class (GTK_WIDGET (button), "accent");
+  else
+    gtk_widget_remove_css_class (GTK_WIDGET (button), "accent");
+  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_SOURCES]);
+  update_has_active_filters (self);
+}
+
+/* A Flatpak remote's button: chosen or not */
+static void
+on_remote_button_clicked (GtkButton *button,
+                          gpointer   user_data)
+{
+  BzSearchFilterPopover *self = BZ_SEARCH_FILTER_POPOVER (user_data);
+  const char            *name = g_object_get_data (G_OBJECT (button), "remote");
+
+  if (g_hash_table_contains (self->remotes, name))
+    {
+      g_hash_table_remove (self->remotes, name);
+      gtk_widget_remove_css_class (GTK_WIDGET (button), "accent");
+    }
+  else
+    {
+      g_hash_table_add (self->remotes, g_strdup (name));
+      gtk_widget_add_css_class (GTK_WIDGET (button), "accent");
+    }
+  g_object_notify_by_pspec (G_OBJECT (self), props[PROP_REMOTES]);
+  update_has_active_filters (self);
+}
+
+/* A button for each Flatpak remote other than Flathub's (once by name,
+ * the system's and the user's alike), after Flathub's */
+static void
+rebuild_remote_buttons (BzSearchFilterPopover *self)
+{
+  BzStateInfo *state                = bz_state_info_get_default ();
+  GListModel  *repos                = NULL;
+  g_autoptr (GHashTable) seen       = g_hash_table_new (g_str_hash, g_str_equal);
+  GtkWidget   *after                = self->flathub_button;
+
+  for (guint i = 0; i < self->remote_buttons->len; i++)
+    adw_wrap_box_remove (self->sources_box, g_ptr_array_index (self->remote_buttons, i));
+  g_ptr_array_set_size (self->remote_buttons, 0);
+
+  repos = state != NULL ? bz_state_info_get_repositories (state) : NULL;
+  for (guint i = 0; repos != NULL && i < g_list_model_get_n_items (repos); i++)
+    {
+      g_autoptr (BzRepository) repo = g_list_model_get_item (repos, i);
+      const char *name               = bz_repository_get_name (repo);
+      const char *title              = bz_repository_get_title (repo);
+      GtkWidget  *button             = NULL;
+
+      if (!bz_repository_get_is_flatpak (repo) || !bz_repository_get_is_listed (repo) || name == NULL ||
+          g_str_has_prefix (name, "flathub") || g_hash_table_contains (seen, name))
+        continue;
+      g_hash_table_add (seen, (gpointer) name);
+
+      button = gtk_button_new_with_label (title != NULL && *title != '\0' ? title : name);
+      g_object_set_data_full (G_OBJECT (button), "remote", g_strdup (name), g_free);
+      gtk_widget_set_tooltip_text (button, name);
+      if (g_hash_table_contains (self->remotes, name))
+        gtk_widget_add_css_class (button, "accent");
+      g_signal_connect (button, "clicked", G_CALLBACK (on_remote_button_clicked), self);
+      adw_wrap_box_insert_child_after (self->sources_box, button, after);
+      g_ptr_array_add (self->remote_buttons, button);
+      after = button;
+    }
+}
+
+/* The AUR is Arch's alone; the Snap Store only with Snap Support on */
+static void
+sync_sources_shown (BzSearchFilterPopover *self)
+{
+  g_autofree char *pacman = g_find_program_in_path ("pacman");
+
+  rebuild_remote_buttons (self);
+
+  gtk_widget_set_visible (self->aur_button, pacman != NULL || (self->sources & BZ_SOURCE_AUR));
+  gtk_widget_set_visible (self->snap_button, bz_snap_wanted () || (self->sources & BZ_SOURCE_SNAP));
 }
 
 static void

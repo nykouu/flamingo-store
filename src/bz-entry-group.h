@@ -180,6 +180,29 @@ bz_entry_group_is_aur_only_locked (BzEntryGroup *self);
 gboolean
 bz_entry_group_is_snap_only_locked (BzEntryGroup *self);
 
+/* Where a listing's entries come from, for the search's Sources filter
+ * (Flamingo Store) */
+typedef enum
+{
+  BZ_SOURCE_NONE          = 0,
+  BZ_SOURCE_FLATHUB       = 1 << 0,
+  BZ_SOURCE_FLATPAK_OTHER = 1 << 1,
+  BZ_SOURCE_SYSTEM        = 1 << 2,
+  BZ_SOURCE_AUR           = 1 << 3,
+  BZ_SOURCE_APPIMAGE      = 1 << 4,
+  BZ_SOURCE_SNAP          = 1 << 5,
+} BzSourceFlags;
+
+BzSourceFlags
+bz_entry_group_get_sources (BzEntryGroup *self);
+
+gboolean
+bz_entry_group_is_graphical (BzEntryGroup *self);
+
+gboolean
+bz_entry_group_has_flatpak_remote (BzEntryGroup *self,
+                                   GHashTable   *remotes);
+
 /* whether an AUR package's project gave a name, icon or metainfo */
 gboolean
 bz_entry_group_get_has_metadata (BzEntryGroup *self);

@@ -61,6 +61,86 @@ template $BzSearchFilterPopover: Gtk.Popover {
       }
 
       Label {
+        label: _("Type");
+        halign: start;
+
+        styles [
+          "heading",
+        ]
+      }
+
+      Adw.WrapBox {
+        justify: fill;
+        child-spacing: 6;
+        line-spacing: 6;
+        natural-line-length: 320;
+        justify-last-line: false;
+
+        Button apps_button {
+          name: "gui";
+          label: _("_Apps");
+          tooltip-text: _("Only apps with a window");
+          clicked => $on_kind_button_clicked();
+          use-underline: true;
+        }
+
+        Button cli_button {
+          name: "cli";
+          label: _("_Command Line");
+          tooltip-text: _("Only programs without a window: command-line tools, services, libraries");
+          clicked => $on_kind_button_clicked();
+          use-underline: true;
+        }
+      }
+
+      Label {
+        label: _("Sources");
+        halign: start;
+
+        styles [
+          "heading",
+        ]
+      }
+
+      Adw.WrapBox sources_box {
+        justify: fill;
+        child-spacing: 6;
+        line-spacing: 6;
+        natural-line-length: 320;
+        justify-last-line: false;
+
+        Button flathub_button {
+          name: "flathub";
+          label: _("Flathub");
+          clicked => $on_source_button_clicked();
+        }
+
+        Button {
+          name: "system";
+          label: _("System Packages");
+          clicked => $on_source_button_clicked();
+        }
+
+        Button aur_button {
+          name: "aur";
+          label: _("AUR");
+          clicked => $on_source_button_clicked();
+        }
+
+        Button {
+          name: "appimage";
+          label: _("AppImages and Releases");
+          clicked => $on_source_button_clicked();
+        }
+
+        Button snap_button {
+          name: "snap";
+          label: _("Snap Store");
+          clicked => $on_source_button_clicked();
+        }
+      }
+
+      Label {
         label: _("Categories");
         halign: start;
 

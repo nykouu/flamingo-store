@@ -2188,6 +2188,9 @@ list_repositories_fiber (ListReposData *data)
                                  "title", flatpak_remote_get_title (remote),
                                  "url", flatpak_remote_get_url (remote),
                                  "is-user", FALSE,
+                                 "is-flatpak", TRUE,
+                                 /* (a bundle's origin lists nothing to search) */
+                                 "is-listed", !flatpak_remote_get_noenumerate (remote) && !flatpak_remote_get_disabled (remote),
                                  NULL);
 
           g_list_store_append (repos, repo);
@@ -2216,6 +2219,9 @@ list_repositories_fiber (ListReposData *data)
                                  "title", flatpak_remote_get_title (remote),
                                  "url", flatpak_remote_get_url (remote),
                                  "is-user", TRUE,
+                                 "is-flatpak", TRUE,
+                                 /* (a bundle's origin lists nothing to search) */
+                                 "is-listed", !flatpak_remote_get_noenumerate (remote) && !flatpak_remote_get_disabled (remote),
                                  NULL);
 
           g_list_store_append (repos, repo);

@@ -542,6 +542,12 @@ bz_search_page_init (BzSearchPage *self)
                             G_CALLBACK (update_filter), self);
   g_signal_connect_swapped (self->filter_popover, "notify::only-mobile",
                             G_CALLBACK (update_filter), self);
+  g_signal_connect_swapped (self->filter_popover, "notify::kind",
+                            G_CALLBACK (update_filter), self);
+  g_signal_connect_swapped (self->filter_popover, "notify::sources",
+                            G_CALLBACK (update_filter), self);
+  g_signal_connect_swapped (self->filter_popover, "notify::remotes",
+                            G_CALLBACK (update_filter), self);
 
   gtk_custom_filter_set_filter_func (
       self->categories_filter,
@@ -750,6 +756,9 @@ search_query_then (DexFuture *future,
   gboolean               only_free     = FALSE;
   gboolean               only_non_eol  = FALSE;
   gboolean               only_mobile   = FALSE;
+  int                    kind          = 0;
+  BzSourceFlags          sources       = BZ_SOURCE_NONE;
+  GHashTable            *remotes       = NULL;
   const char            *search_text   = NULL;
 
   bz_weak_get_or_return_reject (self, wr);
@@ -761,6 +770,9 @@ search_query_then (DexFuture *future,
   only_free     = bz_search_filter_popover_get_only_free (self->filter_popover);
   only_non_eol  = bz_search_filter_popover_get_only_non_eol (self->filter_popover);
   only_mobile   = bz_search_filter_popover_get_only_mobile (self->filter_popover);
+  kind          = bz_search_filter_popover_get_kind (self->filter_popover);
+  sources       = bz_search_filter_popover_get_sources (self->filter_popover);
+  remotes       = bz_search_filter_popover_get_remotes (self->filter_popover);
 
   filtered    = g_ptr_array_new_with_free_func (g_object_unref);
   search_text = gtk_editable_get_text (GTK_EDITABLE (self->search_bar));
@@ -788,6 +800,16 @@ search_query_then (DexFuture *future,
         continue;
 
       if (only_mobile && !bz_entry_group_get_is_mobile_friendly (group))
+        continue;
+
+      /* (Flamingo Store: apps with a window or not; where from) */
+      if (kind != 0 && bz_entry_group_is_graphical (group) != (kind == 1))
+        continue;
+
+      /* (a listing from any of the sources chosen, or the remotes) */
+      if ((sources != BZ_SOURCE_NONE || g_hash_table_size (remotes) > 0) &&
+          !(bz_entry_group_get_sources (group) & sources) &&
+          !bz_entry_group_has_flatpak_remote (group, remotes))
         continue;
 
       g_ptr_array_add (filtered, g_object_ref (result));
