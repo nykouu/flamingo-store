@@ -1241,10 +1241,20 @@ transact_fiber (TransactData *data)
       if (!bz_transaction_dialog_result_get_confirmed (dialog_result))
         return dex_future_new_false ();
 
-      selected_entry = g_object_ref (
+      selected_entry = bz_object_maybe_ref (
           bz_transaction_dialog_result_get_selected_entry (dialog_result));
       delete_user_data = bz_transaction_dialog_result_get_delete_user_data (
           dialog_result);
+    }
+
+  /* (nothing found to do it to: an error, not a transaction of nothing,
+   * Flamingo Store) */
+  if (selected_entry == NULL)
+    {
+      const char *what = data->remove ? _ ("Nothing installed to remove was found") : _ ("Nothing to install was found");
+
+      bz_show_error_for_widget (GTK_WIDGET (gtk_application_get_active_window (GTK_APPLICATION (g_application_get_default ()))), what, what);
+      return dex_future_new_false ();
     }
 
   // Perform the transaction

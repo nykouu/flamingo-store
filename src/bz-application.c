@@ -4241,6 +4241,32 @@ map_generic_ids_to_groups (GtkStringObject *string,
   return bz_object_maybe_ref (group);
 }
 
+/* An entry read back from the cache says whether it was installed when it
+ * was written there; what is installed now is the installed set's to say
+ * (Krita, installed, then read back as not installed: the Remove dialog
+ * found nothing installed to remove, Flamingo Store) */
+static DexFuture *
+sync_installed_then (DexFuture     *future,
+                     BzApplication *self)
+{
+  const GValue *value = dex_future_get_value (future, NULL);
+  BzEntry      *entry = value != NULL && G_VALUE_HOLDS_OBJECT (value) ? g_value_get_object (value) : NULL;
+  const char   *uid   = entry != NULL && BZ_IS_ENTRY (entry) ? bz_entry_get_unique_id (entry) : NULL;
+
+  if (uid != NULL && self->installed_set != NULL)
+    {
+      gboolean    installed = g_hash_table_contains (self->installed_set, uid);
+      const char *version   = g_hash_table_lookup (self->installed_set, uid);
+
+      if (bz_entry_is_installed (entry) != installed)
+        bz_entry_set_installed (entry, installed);
+      if (installed && version != NULL && *version != '\0' &&
+          g_strcmp0 (bz_entry_get_installed_version (entry), version) != 0)
+        bz_entry_set_installed_version (entry, version);
+    }
+  return dex_ref (future);
+}
+
 static gpointer
 map_ids_to_entries (GtkStringObject *string,
                     BzApplication   *self)
@@ -4252,6 +4278,7 @@ map_ids_to_entries (GtkStringObject *string,
 
   id     = gtk_string_object_get_string (string);
   future = bz_entry_cache_manager_get (self->cache, id);
+  future = dex_future_then (future, (DexFutureCallback) sync_installed_then, self, NULL);
   result = bz_result_new (future);
 
   g_object_unref (string);

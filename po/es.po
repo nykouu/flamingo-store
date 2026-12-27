@@ -4345,6 +4345,14 @@ msgstr "No permitido"
 msgid "snapd could not do it"
 msgstr "snapd no pudo hacerlo"
 
+#: src/bz-window.c
+msgid "Nothing installed to remove was found"
+msgstr "No se encontró nada instalado que quitar"
+
+#: src/bz-window.c
+msgid "Nothing to install was found"
+msgstr "No se encontró nada que instalar"
+
 #~ msgid "Bazaar"
 #~ msgstr "Bazar"
 
