@@ -75,6 +75,7 @@
 #include "bz-pacman-entry.h"
 #include "bz-pacman-instance.h"
 #include "bz-repository.h"
+#include "bz-snap.h"
 #include "env.h"
 #include "io.h"
 #include "util.h"
@@ -95,7 +96,8 @@ struct _BzPacmanInstance
   /* the AUR's packages of no app the catalogues know, made into entries
    * when a search finds them (bz_pacman_instance_search_aur()) */
   GMutex      search_mutex;
-  GHashTable *searched; /* (locked search_mutex) package names */
+  GHashTable *searched; /* (locked search_mutex) package names, and snaps' as "snap::NAME" */
+  GHashTable *snap_queries; /* (locked search_mutex) the searches the Snap Store was asked */
 
   /* ~/Applications, watched: an AppImage put there (Flamingo Files'
    * install) or taken away shows in the Library at once */
@@ -1928,6 +1930,112 @@ add_appimage_entries (GPtrArray *entries)
     }
 }
 
+/* A snap (bz-snap.c), as an entry: the Snap Store's name, description,
+ * icon and screenshots; its AppStream ID when it gives one, so it joins
+ * the listing of the same app's Flatpak or package */
+static BzEntry *
+snap_entry (const BzSnap *snap)
+{
+  g_autofree char *id          = NULL;
+  g_autofree char *markup      = bz_snap_description_markup (snap->description);
+  g_autofree char *module_dir  = bz_dup_module_dir ();
+  g_autofree char *tokens      = NULL;
+  BzEntry         *entry       = NULL;
+
+  entry = make_entry (BZ_PACMAN_SNAP_REPO, snap->name, snap->name, snap->version, NULL,
+                      snap->summary != NULL ? snap->summary : snap->name,
+                      snap->website != NULL ? snap->website : snap->store_url);
+  if (entry == NULL)
+    return NULL;
+  id     = snap->common_id != NULL ? plain_app_id (snap->common_id) : g_strconcat ("snap:", snap->name, NULL);
+  tokens = g_strdup_printf ("%s %s", snap->name, snap->summary != NULL ? snap->summary : "");
+  g_object_set (entry,
+                "id", id,
+                "title", snap->title != NULL ? snap->title : snap->name,
+                "search-tokens", tokens,
+                NULL);
+  if (markup != NULL)
+    g_object_set (entry, "long-description", markup, NULL);
+  if (snap->publisher != NULL)
+    g_object_set (entry, "developer", snap->publisher, NULL);
+  if (snap->license != NULL)
+    g_object_set (entry, "project-license", snap->license, NULL);
+  if (snap->size > 0)
+    g_object_set (entry, "size", snap->size, NULL);
+  /* (a store's search finds programs; installed, whether it has a menu
+   * entry says) */
+  bz_pacman_entry_set_gui (BZ_PACMAN_ENTRY (entry), TRUE);
+
+  if (snap->icon != NULL)
+    {
+      g_autofree char *hash            = g_compute_checksum_for_string (G_CHECKSUM_MD5, snap->icon, -1);
+      g_autofree char *cache_name      = g_strdup_printf ("snap-icon-%s%s", hash, g_str_has_suffix (snap->icon, ".svg") ? ".svg" : ".png");
+      g_autoptr (GFile) source         = g_path_is_absolute (snap->icon) ? g_file_new_for_path (snap->icon)
+                                                                         : g_file_new_for_uri (snap->icon);
+      g_autoptr (GFile) cache_into     = g_file_new_build_filename (module_dir, bz_entry_get_unique_id_checksum (entry), cache_name, NULL);
+      g_autoptr (BzAsyncTexture) image = bz_async_texture_new_lazy (source, cache_into);
+
+      g_object_set (entry, "icon-paintable", image, NULL);
+    }
+  if (snap->screenshots != NULL && snap->screenshots->len > 0)
+    {
+      g_autoptr (GListStore) shots    = g_list_store_new (BZ_TYPE_ASYNC_TEXTURE);
+      g_autoptr (GListStore) captions = g_list_store_new (GTK_TYPE_STRING_OBJECT);
+
+      for (guint i = 0; i < snap->screenshots->len && i < 8; i++)
+        {
+          const char      *url             = g_ptr_array_index (snap->screenshots, i);
+          g_autofree char *cache_name      = g_strdup_printf ("snap-screenshot-%u", i);
+          g_autoptr (GFile) source         = g_file_new_for_uri (url);
+          g_autoptr (GFile) cache_into     = g_file_new_build_filename (module_dir, bz_entry_get_unique_id_checksum (entry), cache_name, NULL);
+          g_autoptr (BzAsyncTexture) image = bz_async_texture_new_lazy (source, cache_into);
+          g_autoptr (GtkStringObject) none = gtk_string_object_new ("");
+
+          g_list_store_append (shots, image);
+          g_list_store_append (captions, none);
+        }
+      g_object_set (entry,
+                    "screenshot-paintables", shots,
+                    "screenshot-captions", captions,
+                    NULL);
+      {
+        g_autoptr (GObject) first = g_list_model_get_item (G_LIST_MODEL (shots), 0);
+
+        g_object_set (entry, "thumbnail-paintable", first, NULL);
+      }
+    }
+  return entry;
+}
+
+/* The installed snaps, as entries (Snap Support on) */
+static void
+add_snap_entries (GPtrArray    *entries,
+                  GCancellable *cancellable)
+{
+  g_autoptr (GError) local_error = NULL;
+  g_autoptr (GPtrArray) snaps    = NULL;
+
+  if (!bz_snap_wanted ())
+    return;
+  snaps = bz_snap_list_installed (cancellable, &local_error);
+  if (snaps == NULL)
+    {
+      g_warning ("snaps: %s", local_error->message);
+      return;
+    }
+  for (guint i = 0; i < snaps->len; i++)
+    {
+      const BzSnap *snap  = g_ptr_array_index (snaps, i);
+      BzEntry      *entry = snap_entry (snap);
+
+      if (entry == NULL)
+        continue;
+      bz_pacman_entry_set_gui (BZ_PACMAN_ENTRY (entry), snap->gui);
+      g_object_set (entry, "installed-size", snap->size, NULL);
+      g_ptr_array_add (entries, entry);
+    }
+}
+
 static void
 send_notif_all (BzPacmanInstance      *self,
                 BzBackendNotification *notif)
@@ -2730,6 +2838,7 @@ retrieve_entries_fiber (TaskData *data)
   add_desktop_entries (entries, data->cancellable);
   add_appimage_entries (entries);
   add_github_entries (entries);
+  add_snap_entries (entries, data->cancellable);
   g_debug ("%u entries of pacman's repositories, the AUR, ~/Applications and the menu", entries->len);
 
   /* (an installed one no catalogue gave an icon: the one it installed) */
@@ -2845,6 +2954,20 @@ retrieve_install_ids_fiber (TaskData *data)
                               g_strdup (app->tag != NULL ? app->tag : ""));
       }
   }
+
+  /* (the snaps, Snap Support on) */
+  if (bz_snap_wanted ())
+    {
+      g_autoptr (GPtrArray) snaps = bz_snap_list_installed (data->cancellable, NULL);
+
+      for (guint i = 0; snaps != NULL && i < snaps->len; i++)
+        {
+          const BzSnap *snap = g_ptr_array_index (snaps, i);
+
+          g_hash_table_replace (ids, bz_pacman_format_unique (BZ_PACMAN_SNAP_REPO, snap->name),
+                                g_strdup (snap->version != NULL ? snap->version : ""));
+        }
+    }
 
   return dex_future_new_take_boxed (G_TYPE_HASH_TABLE, g_steal_pointer (&ids));
 }
@@ -3067,8 +3190,42 @@ retrieve_update_ids_fiber (TaskData *data)
 
   add_appimage_updates (data->self, ids, data->cancellable);
   add_github_updates (data->self, ids, data->cancellable);
+  /* (the snaps snapd has a newer revision of, Snap Support on; snapd
+   * updates them by itself too) */
+  if (bz_snap_wanted ())
+    {
+      g_autoptr (GHashTable) refresh = bz_snap_list_refreshable (data->cancellable, NULL);
+      GHashTableIter         snaps;
+      gpointer               name = NULL;
+
+      g_hash_table_iter_init (&snaps, refresh);
+      while (g_hash_table_iter_next (&snaps, &name, NULL))
+        {
+          g_autofree char *unique_id = bz_pacman_format_unique (BZ_PACMAN_SNAP_REPO, name);
+
+          if (g_hash_table_contains (apps, unique_id))
+            g_ptr_array_add (ids, g_steal_pointer (&unique_id));
+        }
+    }
 
   return dex_future_new_take_boxed (G_TYPE_PTR_ARRAY, g_steal_pointer (&ids));
+}
+
+/* The Snap Store, as a repository: what "Via" names under Install */
+static void
+add_snap_repository (GListStore *repos)
+{
+  g_autoptr (BzRepository) store = NULL;
+
+  if (!bz_snap_wanted ())
+    return;
+  store = g_object_new (BZ_TYPE_REPOSITORY,
+                        "name", BZ_PACMAN_SNAP_REPO,
+                        "title", _ ("Snap Store"),
+                        "url", "https://snapcraft.io",
+                        "is-user", FALSE,
+                        NULL);
+  g_list_store_append (repos, store);
 }
 
 static DexFuture *
@@ -3126,6 +3283,7 @@ list_repositories_fiber (TaskData *data)
                                NULL);
           g_list_store_append (repos, repo);
         }
+      add_snap_repository (repos);
       return dex_future_new_take_object (g_steal_pointer (&repos));
     }
 
@@ -3159,6 +3317,7 @@ list_repositories_fiber (TaskData *data)
                                                  NULL);
     g_list_store_append (repos, aur);
   }
+  add_snap_repository (repos);
 
   return dex_future_new_take_object (g_steal_pointer (&repos));
 }
@@ -3923,6 +4082,87 @@ remove_box_aur (TransactionData *data,
     }
 }
 
+/* snapd's progress on one snap, told to its install button */
+typedef struct
+{
+  TransactionData               *data;
+  BzBackendTransactionOpPayload *op;
+  const char                    *status;
+  double                         last;
+} SnapProgress;
+
+static void
+snap_progress (double      fraction,
+               const char *status,
+               gpointer    user_data)
+{
+  SnapProgress *pr = user_data;
+  double        at = CLAMP (fraction, 0.01, 0.99);
+
+  if (at <= pr->last + 0.004)
+    return;
+  pr->last = at;
+  send_op (pr->data, pr->op, at, pr->status);
+}
+
+/* Installs, updates and removes snaps, one by one, through snapd (which
+ * asks for the password itself, as `snap install` does) */
+static void
+run_snaps (TransactionData *data,
+           GPtrArray       *installs,
+           GPtrArray       *updates,
+           GPtrArray       *removals,
+           GHashTable      *errored)
+{
+  const struct
+  {
+    GPtrArray                *entries;
+    const char               *action;
+    const char               *status;
+    BzBackendNotificationKind done;
+  } steps[] = {
+    { installs, "install", _ ("Installing"), BZ_BACKEND_NOTIFICATION_KIND_INSTALL_DONE },
+    { updates, "refresh", _ ("Updating"), BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE },
+    { removals, "remove", _ ("Removing"), BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE },
+  };
+
+  for (guint s = 0; s < G_N_ELEMENTS (steps); s++)
+    for (guint i = 0; steps[s].entries != NULL && i < steps[s].entries->len; i++)
+      {
+        BzPacmanEntry *entry                          = g_ptr_array_index (steps[s].entries, i);
+        const char    *name                           = bz_pacman_entry_get_name (entry);
+        g_autoptr (BzBackendTransactionOpPayload) op = bz_backend_transaction_op_payload_new ();
+        g_autoptr (GError) local_error                = NULL;
+        SnapProgress pr                               = { data, op, steps[s].status, 0.0 };
+
+        bz_backend_transaction_op_payload_set_entry (op, BZ_ENTRY (entry));
+        bz_backend_transaction_op_payload_set_name (op, name);
+        send_op (data, op, 0.0, NULL);
+        send_op (data, op, 0.0, steps[s].status);
+
+        if (!bz_snap_change (name, steps[s].action, snap_progress, &pr, data->cancellable, &local_error))
+          {
+            g_object_set_data_full (G_OBJECT (op), "error", g_strdup (local_error->message), g_free);
+            g_hash_table_replace (errored, g_object_ref (entry), g_error_copy (local_error));
+            send_op (data, op, 1.0, NULL);
+            continue;
+          }
+        send_op (data, op, 1.0, NULL);
+        {
+          g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+          g_autofree char *version                = steps[s].done != BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE
+                                                        ? bz_snap_installed_version (name)
+                                                        : NULL;
+
+          bz_backend_notification_set_kind (notif, steps[s].done);
+          bz_backend_notification_set_unique_id (notif, bz_entry_get_unique_id (BZ_ENTRY (entry)));
+          if (version != NULL)
+            bz_backend_notification_set_version (notif, version);
+          send_notif_all (data->self, notif);
+        }
+      }
+}
+
 /* Removes AppImages: the file is deleted, with the menu entry and icon
  * Flamingo Files made for it; no password asked (they are the user's) */
 static void
@@ -4296,6 +4536,9 @@ transaction_fiber (TransactionData *data)
   g_autoptr (GPtrArray) github_installs  = g_ptr_array_new_with_free_func (g_object_unref);
   g_autoptr (GPtrArray) github_updates   = g_ptr_array_new_with_free_func (g_object_unref);
   g_autoptr (GPtrArray) github_removals  = g_ptr_array_new_with_free_func (g_object_unref);
+  g_autoptr (GPtrArray) snap_installs    = g_ptr_array_new_with_free_func (g_object_unref);
+  g_autoptr (GPtrArray) snap_updates     = g_ptr_array_new_with_free_func (g_object_unref);
+  g_autoptr (GPtrArray) snap_removals    = g_ptr_array_new_with_free_func (g_object_unref);
   const char *install_args[]          = { "pacman", "-S", "--noconfirm", "--needed", NULL };
   const char *update_args[]           = { "pacman", "-Syu", "--noconfirm", NULL };
   const char *remove_args[]           = { "pacman", "-Rs", "--noconfirm", NULL };
@@ -4345,7 +4588,10 @@ transaction_fiber (TransactionData *data)
       {
         BzPacmanEntry *entry = g_ptr_array_index (data->installs, i);
 
-        g_ptr_array_add (bz_pacman_entry_is_github (entry) ? github_installs : packages, g_object_ref (entry));
+        g_ptr_array_add (bz_pacman_entry_is_github (entry) ? github_installs
+                         : bz_pacman_entry_is_snap (entry) ? snap_installs
+                                                           : packages,
+                         g_object_ref (entry));
       }
     installs = repository_entries (packages, aur_installs, errored);
   }
@@ -4361,6 +4607,7 @@ transaction_fiber (TransactionData *data)
 
         g_ptr_array_add (bz_pacman_entry_is_appimage (entry)  ? appimage_updates
                          : bz_pacman_entry_is_github (entry) ? github_updates
+                         : bz_pacman_entry_is_snap (entry)   ? snap_updates
                                                              : packages,
                          g_object_ref (entry));
       }
@@ -4373,6 +4620,11 @@ transaction_fiber (TransactionData *data)
     {
       BzPacmanEntry *entry = g_ptr_array_index (data->removals, i);
 
+      if (bz_pacman_entry_is_snap (entry))
+        {
+          g_ptr_array_add (snap_removals, g_object_ref (entry));
+          continue;
+        }
       /* (installed by hand: not the Store's to remove) */
       if (bz_pacman_entry_is_desktop (entry))
         {
@@ -4402,6 +4654,7 @@ transaction_fiber (TransactionData *data)
   remove_appimages (data, appimages, errored);
   update_appimages (data, appimage_updates, errored);
   run_github (data, github_installs, github_updates, github_removals, errored);
+  run_snaps (data, snap_installs, snap_updates, snap_removals, errored);
 
   return dex_future_new_take_boxed (G_TYPE_HASH_TABLE, g_steal_pointer (&errored));
 }
@@ -4485,8 +4738,8 @@ line_matches (const char *line,
  * entries, sent as the refresh sends them, so the application adds their
  * groups and the search finds them when it runs again. Resolves to how many
  * were sent. */
-static DexFuture *
-search_aur_fiber (SearchData *data)
+static int
+search_aur_run (SearchData *data)
 {
   gboolean          apps_only     = TRUE;
   BzPacmanInstance *self          = data->self;
@@ -4509,7 +4762,7 @@ search_aur_fiber (SearchData *data)
     n_channels = self->notif_channels->len;
     g_mutex_unlock (&self->notif_mutex);
     if (n_channels == 0)
-      return dex_future_new_for_int (-1);
+      return -1;
   }
 
   /* (fetched here too when there is none or it is old: the refresh that
@@ -4518,7 +4771,7 @@ search_aur_fiber (SearchData *data)
   if (meta == NULL)
     {
       g_debug ("AUR search: no package list");
-      return dex_future_new_for_int (0);
+      return 0;
     }
   apps_only = aur_apps_only ();
 
@@ -4612,7 +4865,106 @@ search_aur_fiber (SearchData *data)
     }
 
   g_debug ("AUR search: %u entries sent", entries->len);
-  return dex_future_new_for_int ((int) entries->len);
+  return (int) entries->len;
+}
+
+/* The Snap Store's programs a search finds which are no entry yet, made
+ * into entries and sent as the AUR's are (Snap Support on); each search
+ * asked once. Resolves to how many were sent. */
+static int
+search_snaps_run (SearchData *data)
+{
+  BzPacmanInstance *self          = data->self;
+  g_autofree char *query          = g_strjoinv (" ", data->terms);
+  g_autofree char *apps_path      = app_ids_filename ();
+  g_autofree char *apps           = NULL;
+  g_autoptr (GHashTable) known    = NULL;
+  g_autoptr (GError) local_error  = NULL;
+  g_autoptr (GPtrArray) snaps     = NULL;
+  g_autoptr (GPtrArray) entries   = NULL;
+  gboolean asked                  = FALSE;
+
+  if (!bz_snap_wanted ())
+    return 0;
+  g_mutex_lock (&self->search_mutex);
+  asked = !g_hash_table_add (self->snap_queries, g_strdup (query));
+  g_mutex_unlock (&self->search_mutex);
+  if (asked)
+    return 0;
+
+  snaps = bz_snap_store_find ((const char *const *) data->terms, NULL, &local_error);
+  if (snaps == NULL)
+    {
+      g_debug ("Snap Store search: %s", local_error->message);
+      /* (asked again next time: it may have been the network) */
+      g_mutex_lock (&self->search_mutex);
+      g_hash_table_remove (self->snap_queries, query);
+      g_mutex_unlock (&self->search_mutex);
+      return 0;
+    }
+
+  /* the snaps already entries: the installed ones, of the last refresh */
+  known = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  if (g_file_get_contents (apps_path, &apps, NULL, NULL))
+    {
+      g_auto (GStrv) lines = g_strsplit (apps, "\n", -1);
+
+      for (guint i = 0; lines[i] != NULL; i++)
+        if (g_str_has_prefix (lines[i], BZ_PACMAN_UNIQUE_ID_SCOPE "::" BZ_PACMAN_SNAP_REPO "::"))
+          g_hash_table_add (known, g_strdup (lines[i] + strlen (BZ_PACMAN_UNIQUE_ID_SCOPE "::" BZ_PACMAN_SNAP_REPO "::")));
+    }
+
+  entries = g_ptr_array_new_with_free_func (g_object_unref);
+  for (guint i = 0; i < snaps->len; i++)
+    {
+      const BzSnap    *snap  = g_ptr_array_index (snaps, i);
+      g_autofree char *key   = g_strconcat ("snap::", snap->name, NULL);
+      BzEntry         *entry = NULL;
+      gboolean         new   = FALSE;
+
+      if (g_hash_table_contains (known, snap->name))
+        continue;
+      g_mutex_lock (&self->search_mutex);
+      new = g_hash_table_add (self->searched, g_strdup (key));
+      g_mutex_unlock (&self->search_mutex);
+      if (!new)
+        continue;
+      entry = snap_entry (snap);
+      if (entry != NULL)
+        g_ptr_array_add (entries, entry);
+    }
+
+  if (entries->len > 0)
+    {
+      g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+      bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_TELL_INCOMING);
+      bz_backend_notification_set_n_incoming (notif, entries->len);
+      send_notif_all (self, notif);
+    }
+  for (guint i = 0; i < entries->len; i++)
+    {
+      g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+      bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_REPLACE_ENTRY);
+      bz_backend_notification_set_entry (notif, g_ptr_array_index (entries, i));
+      send_notif_all (self, notif);
+    }
+  g_debug ("Snap Store search: %u found, %u entries sent", snaps->len, entries->len);
+  return (int) entries->len;
+}
+
+/* The AUR's, then the Snap Store's (-1: nobody listening yet, ask again) */
+static DexFuture *
+search_aur_fiber (SearchData *data)
+{
+  int aur   = search_aur_run (data);
+  int snaps = 0;
+
+  if (aur < 0)
+    return dex_future_new_for_int (aur);
+  snaps = search_snaps_run (data);
+  return dex_future_new_for_int (aur + snaps);
 }
 
 /* Makes the AUR's packages of no app the catalogues know which have every
@@ -4760,6 +5112,7 @@ bz_pacman_instance_dispose (GObject *object)
   g_clear_pointer (&self->notif_channels, g_ptr_array_unref);
   g_mutex_clear (&self->notif_mutex);
   g_clear_pointer (&self->searched, g_hash_table_unref);
+  g_clear_pointer (&self->snap_queries, g_hash_table_unref);
   g_mutex_clear (&self->search_mutex);
   g_clear_handle_id (&self->appimage_scan, g_source_remove);
   if (self->appimage_monitor != NULL)
@@ -4791,6 +5144,7 @@ bz_pacman_instance_init (BzPacmanInstance *self)
   self->notif_channels = g_ptr_array_new_with_free_func (dex_unref);
   g_mutex_init (&self->notif_mutex);
   self->searched = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  self->snap_queries = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
   g_mutex_init (&self->search_mutex);
 
   self->appimages = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);

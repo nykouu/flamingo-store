@@ -8,7 +8,8 @@
 A fork of [Bazaar](https://github.com/bazaar-org/bazaar): Flatpak apps from
 Flathub and other remotes, and the apps your system's own repositories
 package: pacman's and the AUR on Arch Linux, APT's on Debian and Ubuntu,
-DNF's on Fedora and Zypper's on openSUSE.
+DNF's on Fedora and Zypper's on openSUSE; and, if you turn them on,
+snaps from the Snap Store.
 
 </div>
 

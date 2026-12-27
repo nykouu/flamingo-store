@@ -36,6 +36,8 @@ G_BEGIN_DECLS
  * .desktop file's name, without ".desktop", is the entry's. The Store opens
  * it; updating and removing it are for whatever installed it */
 #define BZ_PACMAN_DESKTOP_REPO    "desktop"
+/* a snap of the Snap Store's, with Snap Support on (bz-snap.c) */
+#define BZ_PACMAN_SNAP_REPO       "snap"
 
 #define BZ_TYPE_PACMAN_ENTRY (bz_pacman_entry_get_type ())
 G_DECLARE_FINAL_TYPE (BzPacmanEntry, bz_pacman_entry, BZ, PACMAN_ENTRY, BzEntry)
@@ -73,6 +75,9 @@ bz_pacman_entry_is_github (BzPacmanEntry *self);
 
 gboolean
 bz_pacman_entry_is_desktop (BzPacmanEntry *self);
+
+gboolean
+bz_pacman_entry_is_snap (BzPacmanEntry *self);
 
 /* ~/Applications, where the AppImages are */
 char *

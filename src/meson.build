@@ -132,6 +132,7 @@ bz_sources = files(
   'bz-newline-parser.c',
   'bz-pacman-entry.c',
   'bz-pacman-instance.c',
+  'bz-snap.c',
   'bz-parser.c',
   'bz-preferences-dialog.c',
   'bz-progress-bar.c',

@@ -1318,6 +1318,21 @@ is_aur_only_unlocked (BzEntryGroup *self)
   return n > 0;
 }
 
+/* Only snaps (Snap Support): as the AUR's, the search puts those whose
+ * name is not what was asked for after the rest (Flamingo Store) */
+gboolean
+bz_entry_group_is_snap_only_locked (BzEntryGroup *self)
+{
+  guint n = 0;
+
+  g_return_val_if_fail (BZ_IS_ENTRY_GROUP (self), FALSE);
+  n = g_list_model_get_n_items (G_LIST_MODEL (self->unique_ids));
+  for (guint i = 0; i < n; i++)
+    if (!g_str_has_prefix (gtk_string_list_get_string (self->unique_ids, i), "PACMAN::snap::"))
+      return FALSE;
+  return n > 0;
+}
+
 gboolean
 bz_entry_group_is_aur_only (BzEntryGroup *self)
 {

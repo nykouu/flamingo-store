@@ -36,6 +36,7 @@
 #include "bz-github-apps.h"
 #include "bz-pacman-entry.h"
 #include "bz-serializable.h"
+#include "bz-snap.h"
 
 struct _BzPacmanEntry
 {
@@ -595,6 +596,14 @@ bz_pacman_entry_is_github (BzPacmanEntry *self)
   return g_strcmp0 (self->repo, "github") == 0;
 }
 
+/* A snap (bz-snap.c) */
+gboolean
+bz_pacman_entry_is_snap (BzPacmanEntry *self)
+{
+  g_return_val_if_fail (BZ_IS_PACMAN_ENTRY (self), FALSE);
+  return g_strcmp0 (self->repo, BZ_PACMAN_SNAP_REPO) == 0;
+}
+
 char *
 bz_appimage_dir (void)
 {
@@ -627,6 +636,18 @@ bz_pacman_entry_launch (BzPacmanEntry *self,
           return FALSE;
         }
       return g_app_info_launch (G_APP_INFO (info), NULL, NULL, error);
+    }
+
+  /* (a snap: the menu entry snapd made for it, else snap run) */
+  if (bz_pacman_entry_is_snap (self))
+    {
+      g_autofree char *desktop         = bz_snap_desktop_file (self->name);
+      g_autoptr (GDesktopAppInfo) info = desktop != NULL ? g_desktop_app_info_new_from_filename (desktop) : NULL;
+      const char *run[]                = { "snap", "run", self->name, NULL };
+
+      if (info != NULL)
+        return g_app_info_launch (G_APP_INFO (info), NULL, NULL, error);
+      return g_spawn_async (g_get_home_dir (), (char **) run, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, error);
     }
 
   /* (an AppImage: the file itself) */
@@ -739,6 +760,10 @@ bz_source_rank (BzEntry *entry)
 
   if (!BZ_IS_PACMAN_ENTRY (entry))
     return prefer_flatpak () ? 0 : 7;
+  /* (a snap, which Snap Support adds: after the system's and the AUR's,
+   * before a -git build) */
+  if (bz_pacman_entry_is_snap (BZ_PACMAN_ENTRY (entry)))
+    return 6;
   if (!bz_pacman_entry_is_aur (BZ_PACMAN_ENTRY (entry)))
     return 1;
   name = bz_pacman_entry_get_name (BZ_PACMAN_ENTRY (entry));

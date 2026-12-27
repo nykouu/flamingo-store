@@ -26,6 +26,11 @@
       <summary>Show Only Apps from the AUR</summary>
       <description>Hide AUR packages without a graphical interface, such as command-line tools and libraries, like Pamac's Software Mode</description>
     </key>
+    <key name="snap-support" type="b">
+      <default>false</default>
+      <summary>Snap Support</summary>
+      <description>Show the Snap Store's snaps, and install, update and remove them with snapd (which must be installed)</description>
+    </key>
     <key name="flatpark-added" type="b">
       <default>false</default>
       <summary>FlatPark Added</summary>

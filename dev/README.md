@@ -45,6 +45,22 @@ upstream project stays the `upstream` remote; this copy's work is on the
   (APT's status lines). Unlike pacman, updating a package updates only it,
   and the AUR and its builds are Arch's alone. The repository's name shows
   as "APT (noble-updates)", "DNF (fedora)", "Zypper (Main Repository)".
+- **Snaps**, opt-in: Preferences › Snap Support (`snap-support`, off by
+  default; it can only be turned on where snapd is installed and running),
+  in `src/bz-snap.c` and the pacman backend's `snap` repository. A search
+  also asks the Snap Store's public API (`/v2/snaps/find`, as `snap find`
+  does) and makes its programs entries: name, summary and description,
+  publisher, licence, icon and screenshots. A snap that gives an AppStream
+  ID (`common-ids`) joins that app's listing, so the install dialog offers
+  it beside the Flatpak and the packages; the others come after the
+  results whose name matches, as the AUR's do. The installed snaps (their
+  programs: not bases, snapd or themes) are in the Library, with snapd's
+  updates. Installing, updating and removing go through snapd's REST API on
+  `/run/snapd.socket`, which asks polkit for the password itself, and the
+  progress is snapd's own (its change's tasks). Classic snaps are
+  installed as classic, as the store says they are.
+  `FLAMINGO_SNAPD_SOCKET` and `FLAMINGO_SNAP_STORE` point it at a test's
+  stand-ins.
 - Still Bazaar's: the app icon and the release notes.
 
 ## Trying it

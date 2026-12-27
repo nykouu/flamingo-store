@@ -4304,6 +4304,39 @@ msgstr "Página de Pesquisa"
 msgid "Category page"
 msgstr "Página de Catergorias"
 
+#: src/bz-snap.c
+msgid "Snap Store"
+msgstr "Snap Store"
+
+#: src/bz-snap.c
+msgid "Snap from the Snap Store"
+msgstr "Snap da Snap Store"
+
+#: src/bz-snap.c
+msgid "S_nap Support"
+msgstr "Suporte a S_nap"
+
+#: src/bz-snap.c
+msgid "Show apps from the Snap Store, installed and updated with snapd"
+msgstr ""
+"Mostrar aplicativos da Snap Store, instalados e atualizados com o snapd"
+
+#: src/bz-snap.c
+msgid "Needs snapd, installed and running: install it first"
+msgstr "Precisa do snapd instalado e em execução: instale-o primeiro"
+
+#: src/bz-snap.c
+msgid "an answer it could not read"
+msgstr "uma resposta que não pôde ser lida"
+
+#: src/bz-snap.c
+msgid "Not allowed"
+msgstr "Não permitido"
+
+#: src/bz-snap.c
+msgid "snapd could not do it"
+msgstr "o snapd não conseguiu fazer isso"
+
 #~ msgid "Bazaar"
 #~ msgstr "Bazaar"
 

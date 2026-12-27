@@ -2644,6 +2644,25 @@ fiber_replace_entry (BzApplication *self,
       unique_id_checksum == NULL)
     return;
 
+  /* (a snap gives its app's AppStream ID as its makers wrote it, which can
+   * differ in case from Flathub's: org.videolan.vlc is org.videolan.VLC.
+   * It joins that app's listing) */
+  if (BZ_IS_PACMAN_ENTRY (entry) && bz_pacman_entry_is_snap (BZ_PACMAN_ENTRY (entry)) &&
+      !g_hash_table_contains (self->ids_to_groups, id) && strchr (id, '.') != NULL)
+    {
+      GHashTableIter iter;
+      gpointer       key = NULL;
+
+      g_hash_table_iter_init (&iter, self->ids_to_groups);
+      while (g_hash_table_iter_next (&iter, &key, NULL))
+        if (g_ascii_strcasecmp (key, id) == 0)
+          {
+            g_object_set (entry, "id", (const char *) key, NULL);
+            id = bz_entry_get_id (entry);
+            break;
+          }
+    }
+
   /* (a package of pacman's has no scope, addons or runtime) */
   user           = BZ_IS_FLATPAK_ENTRY (entry) && bz_flatpak_entry_is_user (BZ_FLATPAK_ENTRY (entry));
   name_to_addons = user ? self->usr_name_to_addons : self->sys_name_to_addons;
@@ -3665,6 +3684,12 @@ init_service_struct (BzApplication *self,
       self->settings,
       "changed::aur-apps-only",
       G_CALLBACK (show_hide_app_setting_changed),
+      self);
+  /* (Snap Support turned on or off: the installed snaps listed, or not) */
+  g_signal_connect_swapped (
+      self->settings,
+      "changed::snap-support",
+      G_CALLBACK (aur_in_distrobox_changed),
       self);
   /* (AUR Support in a Container turned on or off: the AUR's packages
    * listed again, or not) */

@@ -18,6 +18,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include "bz-snap.h"
 #include "bz-preferences-dialog.h"
 
 #include <gio/gio.h>
@@ -82,6 +83,7 @@ struct _BzPreferencesDialog
   AdwSwitchRow   *hide_eol_switch;
   AdwSwitchRow   *aur_apps_only_switch;
   AdwSwitchRow   *aur_in_distrobox_switch;
+  AdwSwitchRow   *snap_support_switch;
   AdwSwitchRow   *prefer_flatpak_switch;
 
   GtkToggleButton *flag_buttons[G_N_ELEMENTS (bar_themes)];
@@ -236,6 +238,17 @@ bind_settings (BzPreferencesDialog *self)
                                      _ ("Needs Distrobox, and Podman or Docker: install them first"));
       }
   }
+
+  /* Snap Support: snapd's, which only the system can install */
+  g_settings_bind (self->settings, "snap-support",
+                   self->snap_support_switch, "active",
+                   G_SETTINGS_BIND_DEFAULT);
+  if (!bz_snapd_present ())
+    {
+      gtk_widget_set_sensitive (GTK_WIDGET (self->snap_support_switch), FALSE);
+      adw_action_row_set_subtitle (ADW_ACTION_ROW (self->snap_support_switch),
+                                   _ ("Needs snapd, installed and running: install it first"));
+    }
 
   g_settings_bind (self->settings, "hide-eol",
                    self->hide_eol_switch, "active",
@@ -425,6 +438,7 @@ bz_preferences_dialog_class_init (BzPreferencesDialogClass *klass)
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, only_verified_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, aur_apps_only_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, aur_in_distrobox_switch);
+  gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, snap_support_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, prefer_flatpak_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, flag_buttons_box);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, hide_eol_switch);

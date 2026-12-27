@@ -717,7 +717,7 @@ query_sub_task_fiber (QuerySubTaskData *data)
            * mention what was searched for (Flamingo Store) */
           if (names_match (query_utf8, title) || names_match (query_utf8, id))
             tier = 0;
-          else if (bz_entry_group_is_aur_only_locked (group))
+          else if (bz_entry_group_is_aur_only_locked (group) || bz_entry_group_is_snap_only_locked (group))
             tier = 2;
         }
 

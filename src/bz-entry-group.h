@@ -177,6 +177,9 @@ bz_entry_group_is_aur_only (BzEntryGroup *self);
 gboolean
 bz_entry_group_is_aur_only_locked (BzEntryGroup *self);
 
+gboolean
+bz_entry_group_is_snap_only_locked (BzEntryGroup *self);
+
 /* whether an AUR package's project gave a name, icon or metainfo */
 gboolean
 bz_entry_group_get_has_metadata (BzEntryGroup *self);

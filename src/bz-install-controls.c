@@ -368,6 +368,8 @@ installed_as (BzInstallControls *self,
         }
       if (bz_pacman_entry_is_appimage (p))
         return g_strdup (_ ("AppImage"));
+      if (bz_pacman_entry_is_snap (p))
+        return g_strdup (_ ("Snap from the Snap Store"));
       if (bz_pacman_entry_is_desktop (p))
         return g_strdup (_ ("Installed by Hand"));
       if (bz_pacman_entry_is_local (p))
