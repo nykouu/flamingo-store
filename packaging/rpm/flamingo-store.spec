@@ -3,7 +3,7 @@
 # which both provide. libdex is built from its wrap (git, so the build needs
 # the network) and linked in statically: see packaging/meson-setup.sh.
 Name:           flamingo-store
-Version:        0.9.10
+Version:        0.9.11
 Release:        1%{?dist}
 Summary:        App store for Flatpak and the system's packages
 License:        GPL-3.0-or-later
@@ -99,6 +99,9 @@ LD_LIBRARY_PATH=%{buildroot}%{_libdir} %{buildroot}%{_bindir}/flamingo-store --v
 %{_sysconfdir}/xdg/autostart/org.flamingo.Store.Autostart.desktop
 
 %changelog
+* Mon Dec 28 2026 nykouu <nykouu@users.noreply.github.com> - 0.9.11-1
+- System updates and Flamingo updates; automatic updates through a polkit rule with AUR as its own setting; search filters by kind and source; opt-in Snap support; the Library lists apps from unknown repositories and installed by hand; translations
+
 * Wed Dec 23 2026 nykouu <nykouu@users.noreply.github.com> - 0.9.10-1
 - Updates looked for in the background, Distrobox for the AUR and other systems' packages, a package installed from GitHub or a file listed once
 

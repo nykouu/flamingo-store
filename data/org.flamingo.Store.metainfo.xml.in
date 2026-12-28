@@ -72,6 +72,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.9.11" date="2026-12-28">
+      <url type="details">https://github.com/nykouu/flamingo-store/releases/tag/v0.9.11</url>
+      <description translate="no">
+        <p>System updates and Flamingo updates; automatic updates through a polkit rule with AUR as its own setting; search filters by kind and source; opt-in Snap support; the Library lists apps from unknown repositories and installed by hand; translations</p>
+      </description>
+    </release>
     <release version="0.9.10" date="2026-12-23">
       <url type="details">https://github.com/nykouu/flamingo-store/releases/tag/v0.9.10</url>
       <description translate="no">
