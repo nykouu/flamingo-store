@@ -97,6 +97,17 @@ bz_pacman_entry_new_other_update (const char *encoded);
 gboolean
 bz_pacman_entry_is_other_update (BzEntry *entry);
 
+/* Flamingo itself (a Flamingo desktop's git checkout, which `flamingo
+ * update` brings up to date): "FLAMINGO-UPDATE::COUNT::FROM::TO" */
+#define BZ_PACMAN_FLAMINGO_UPDATE_PREFIX "FLAMINGO-UPDATE::"
+#define BZ_PACMAN_FLAMINGO_UPDATE_KEY    "flamingo-store-flamingo-update"
+
+BzEntry *
+bz_pacman_entry_new_flamingo_update (const char *encoded);
+
+gboolean
+bz_pacman_entry_is_flamingo_update (BzEntry *entry);
+
 /* "Git", "Binary"… for an AUR package name with such a suffix, or NULL */
 const char *
 bz_pacman_variant_label (const char *name);

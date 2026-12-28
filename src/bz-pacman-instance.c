@@ -60,6 +60,9 @@
 #include <flatpak.h>
 #include <glib/gi18n.h>
 #include <glib/gstdio.h>
+#include <stdlib.h>
+#include <time.h>
+#include <unistd.h>
 #include <json-glib/json-glib.h>
 #include <libsoup/soup.h>
 #include <string.h>
@@ -586,6 +589,72 @@ read_zypper_packages (GCancellable *cancellable,
   return g_steal_pointer (&result);
 }
 
+/* A copy of pacman's sync databases of the Store's own, brought up to date
+ * without root as pacman-contrib's checkupdates does (fakeroot pacman -Sy
+ * with a database folder of its own, the installed packages' `local` a
+ * link to the system's): the system's own are only as new as the last
+ * pacman -Sy, so the updates listed from them were too. At most once in
+ * FRESH_SECONDS; without fakeroot, the system's are read. */
+#define FRESH_SECONDS (30 * 60)
+
+static char *
+fresh_db_dir (void)
+{
+  return g_build_filename (g_get_user_cache_dir (), APPLICATION_ID, "pacman-db", NULL);
+}
+
+static char *
+system_db_dir (void)
+{
+  const char *argv[]       = { "pacman-conf", "DBPath", NULL };
+  g_autofree char *output  = NULL;
+
+  if (!run_command (argv, &output, NULL, NULL) || output == NULL || *g_strstrip (output) == '\0')
+    return g_strdup ("/var/lib/pacman/");
+  return g_steal_pointer (&output);
+}
+
+/* The folder to read with --dbpath, or NULL for the system's */
+static char *
+fresh_db (gboolean refresh,
+          GCancellable *cancellable)
+{
+  g_autofree char *dir    = fresh_db_dir ();
+  g_autofree char *sync   = g_build_filename (dir, "sync", NULL);
+  g_autofree char *stamp  = g_build_filename (dir, "refreshed", NULL);
+  g_autofree char *fakeroot = g_find_program_in_path ("fakeroot");
+  GStatBuf st             = { 0 };
+  gboolean have           = g_file_test (sync, G_FILE_TEST_IS_DIR);
+  gboolean stale          = g_stat (stamp, &st) != 0 || (time (NULL) - st.st_mtime) > FRESH_SECONDS;
+
+  if (package_manager () != PM_PACMAN)
+    return NULL;
+  if (refresh && stale && fakeroot != NULL)
+    {
+      g_autofree char *system = system_db_dir ();
+      g_autofree char *local  = g_build_filename (system, "local", NULL);
+      g_autofree char *link   = g_build_filename (dir, "local", NULL);
+      g_autofree char *from   = g_build_filename (system, "sync", NULL);
+      g_autoptr (GError) local_error = NULL;
+      const char *copy[]      = { "cp", "-u", "-r", "--", from, dir, NULL };
+      const char *sy[]        = { fakeroot, "--", "pacman", "-Sy", "--dbpath", dir, "--logfile", "/dev/null", NULL };
+
+      g_mkdir_with_parents (dir, 0755);
+      if (!g_file_test (link, G_FILE_TEST_EXISTS))
+        symlink (local, link);
+      /* (the system's copy first: only what changed since is fetched) */
+      run_command (copy, NULL, cancellable, NULL);
+      if (run_command (sy, NULL, cancellable, &local_error))
+        {
+          g_file_set_contents (stamp, "", 0, NULL);
+          have = TRUE;
+        }
+      else
+        g_debug ("Could not bring the copy of the sync databases up to date: %s", local_error->message);
+    }
+  return have ? g_steal_pointer (&dir) : NULL;
+}
+
 /* The repositories' packages, pacman -Sl: name to (SyncPackage), the first
  * repository having one being the one pacman installs it from (APT's,
  * DNF's and Zypper's above) */
@@ -593,7 +662,8 @@ static GHashTable *
 read_sync_packages (GCancellable *cancellable,
                     GError      **error)
 {
-  const char *argv[]            = { "pacman", "-Sl", NULL };
+  g_autofree char *dbpath      = fresh_db (FALSE, cancellable);
+  const char *argv[]            = { "pacman", "-Sl", dbpath != NULL ? "--dbpath" : NULL, dbpath, NULL };
   g_autofree char *output       = NULL;
   g_auto (GStrv) lines          = NULL;
   g_autoptr (GHashTable) result = NULL;
@@ -3107,6 +3177,8 @@ add_github_updates (BzPacmanInstance *self,
 
 /* The packages with an update: a repository's newer version (from the lists
  * pacman last synchronised), the AUR's newer version; and the AppImages' */
+static void add_flamingo_update (GPtrArray *ids, GCancellable *cancellable);
+
 static DexFuture *
 retrieve_update_ids_fiber (TaskData *data)
 {
@@ -3120,6 +3192,7 @@ retrieve_update_ids_fiber (TaskData *data)
   gpointer       key   = NULL;
   gpointer       value = NULL;
 
+  g_free (fresh_db (TRUE, data->cancellable));
   sync = read_sync_packages (data->cancellable, &local_error);
   if (sync == NULL)
     return dex_future_new_for_error (g_steal_pointer (&local_error));
@@ -3211,6 +3284,7 @@ retrieve_update_ids_fiber (TaskData *data)
 
   add_appimage_updates (data->self, ids, data->cancellable);
   add_github_updates (data->self, ids, data->cancellable);
+  add_flamingo_update (ids, data->cancellable);
   /* (the snaps snapd has a newer revision of, Snap Support on; snapd
    * updates them by itself too) */
   if (bz_snap_wanted ())
@@ -4570,6 +4644,160 @@ run_github (TransactionData *data,
     }
 }
 
+/* ------------------------------------------------------------------ */
+/* Flamingo itself, on a Flamingo desktop: its git checkout in pleamar's
+ * folder, which `flamingo update` brings up to date (and pleamar to the
+ * version it is made for, and what the new version needs: installer.sh
+ * --update). Listed when its branch is behind the one it follows; a
+ * checkout with changes of its own is not (`flamingo update` leaves it). */
+
+#define FLAMINGO_CHECK_SECONDS (60 * 60)
+
+static char *
+flamingo_dir (void)
+{
+  g_autofree char *dir  = g_build_filename (g_get_user_config_dir (), "pleamar", "shells", "flamingo", NULL);
+  g_autofree char *real = realpath (dir, NULL);
+  g_autofree char *git  = real != NULL ? g_build_filename (real, ".git", NULL) : NULL;
+
+  return git != NULL && g_file_test (git, G_FILE_TEST_EXISTS) ? g_steal_pointer (&real) : NULL;
+}
+
+static char *
+git_out (const char *dir, const char *const *args, GCancellable *cancellable)
+{
+  g_autoptr (GPtrArray) argv = g_ptr_array_new ();
+  g_autofree char *output    = NULL;
+
+  g_ptr_array_add (argv, (gpointer) "git");
+  g_ptr_array_add (argv, (gpointer) "-C");
+  g_ptr_array_add (argv, (gpointer) dir);
+  for (guint i = 0; args[i] != NULL; i++)
+    g_ptr_array_add (argv, (gpointer) args[i]);
+  g_ptr_array_add (argv, NULL);
+  if (!run_command ((const char *const *) argv->pdata, &output, cancellable, NULL) || output == NULL)
+    return NULL;
+  return g_strdup (g_strstrip (output));
+}
+
+static void
+add_flamingo_update (GPtrArray *ids, GCancellable *cancellable)
+{
+  g_autofree char *dir       = flamingo_dir ();
+  g_autofree char *stamp     = NULL;
+  g_autofree char *dirty     = NULL;
+  g_autofree char *count     = NULL;
+  g_autofree char *from      = NULL;
+  g_autofree char *to        = NULL;
+  GStatBuf         st        = { 0 };
+  const char *status[]       = { "status", "--porcelain", "--untracked-files=no", NULL };
+  const char *behind[]       = { "rev-list", "--count", "HEAD..@{u}", NULL };
+  const char *head[]         = { "rev-parse", "--short", "HEAD", NULL };
+  const char *upstream[]     = { "rev-parse", "--short", "@{u}", NULL };
+
+  if (dir == NULL || !g_find_program_in_path ("git"))
+    return;
+  /* (fetched at most once an hour; git never asks for a password here) */
+  stamp = g_build_filename (g_get_user_cache_dir (), APPLICATION_ID, "flamingo-fetched", NULL);
+  if (g_stat (stamp, &st) != 0 || (time (NULL) - st.st_mtime) > FLAMINGO_CHECK_SECONDS)
+    {
+      const char *fetch[] = { "env", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true", "SSH_ASKPASS=true",
+                              "git", "-C", dir, "fetch", "--quiet", NULL };
+
+      if (run_command (fetch, NULL, cancellable, NULL))
+        g_file_set_contents (stamp, "", 0, NULL);
+    }
+  dirty = git_out (dir, status, cancellable);
+  if (dirty == NULL || *dirty != '\0')
+    return;
+  count = git_out (dir, behind, cancellable);
+  if (count == NULL || g_ascii_strtoull (count, NULL, 10) == 0)
+    return;
+  from = git_out (dir, head, cancellable);
+  to   = git_out (dir, upstream, cancellable);
+  g_ptr_array_add (ids, g_strdup_printf (BZ_PACMAN_FLAMINGO_UPDATE_PREFIX "%s::%s::%s", count,
+                                         from != NULL ? from : "?", to != NULL ? to : "?"));
+}
+
+/* `flamingo update`, as the user: what it says shown as it goes. With no
+ * terminal its sudo asks for nothing: what needs a password (a new package
+ * Flamingo needs) is left for `flamingo update` in a terminal, and it says
+ * so */
+static void
+flamingo_line (const char *line, gpointer user_data)
+{
+  gpointer *pr                         = user_data;
+  TransactionData *data                = pr[0];
+  BzBackendTransactionOpPayload *op    = pr[1];
+  double          *progress            = pr[2];
+  const char      *text                = line;
+
+  /* ("flamingo · getting the latest version…", the installer's "▸ step") */
+  if (g_str_has_prefix (text, "\033[1;35mflamingo\033[0m · "))
+    text += strlen ("\033[1;35mflamingo\033[0m · ");
+  else if (g_str_has_prefix (text, "▸ "))
+    text += strlen ("▸ ");
+  else
+    return;
+  *progress = MIN (0.95, *progress + (1.0 - *progress) * 0.12);
+  send_op (data, op, *progress, text);
+}
+
+static void
+run_flamingo_update (TransactionData *data,
+                     GPtrArray       *entries,
+                     GHashTable      *errored)
+{
+  g_autofree char *dir  = NULL;
+  g_autofree char *cmd  = NULL;
+  g_autofree char *cli  = NULL;
+  g_autofree char *log  = NULL;
+
+  if (entries == NULL || entries->len == 0)
+    return;
+  dir = flamingo_dir ();
+  cmd = g_find_program_in_path ("flamingo");
+  cli = dir != NULL ? g_build_filename (dir, "tools", "flamingo-cli.sh", NULL) : NULL;
+  log = g_build_filename (g_get_user_cache_dir (), APPLICATION_ID, "flamingo-update.log", NULL);
+
+  for (guint i = 0; i < entries->len; i++)
+    {
+      BzPacmanEntry *entry                          = g_ptr_array_index (entries, i);
+      g_autoptr (BzBackendTransactionOpPayload) op = bz_backend_transaction_op_payload_new ();
+      g_autoptr (GError) local_error                = NULL;
+      double           progress                     = 0.0;
+      gpointer         pr[]                         = { data, op, &progress };
+      const char      *with_cmd[]                   = { "flamingo", "update", NULL };
+      const char      *with_cli[]                   = { "sh", cli, "update", NULL };
+      const char      *env[]                        = { "GIT_TERMINAL_PROMPT", "0", "SUDO_ASKPASS", "/bin/false", NULL };
+
+      bz_backend_transaction_op_payload_set_entry (op, BZ_ENTRY (entry));
+      bz_backend_transaction_op_payload_set_name (op, "Flamingo");
+      send_op (data, op, 0.0, NULL);
+      send_op (data, op, 0.0, _ ("Updating"));
+      if (cmd == NULL && (cli == NULL || !g_file_test (cli, G_FILE_TEST_EXISTS)))
+        local_error = g_error_new (G_IO_ERROR, G_IO_ERROR_NOT_FOUND, _ ("The flamingo command was not found"));
+      else
+        run_command_lines (cmd != NULL ? with_cmd : with_cli, NULL, env, log, flamingo_line, pr,
+                           data->cancellable, &local_error);
+      if (local_error != NULL)
+        {
+          g_object_set_data_full (G_OBJECT (op), "error", g_strdup (local_error->message), g_free);
+          g_hash_table_replace (errored, g_object_ref (entry), g_error_copy (local_error));
+          send_op (data, op, 1.0, NULL);
+          continue;
+        }
+      send_op (data, op, 1.0, NULL);
+      {
+        g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+        bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE);
+        bz_backend_notification_set_unique_id (notif, bz_entry_get_unique_id (BZ_ENTRY (entry)));
+        send_notif_all (data->self, notif);
+      }
+    }
+}
+
 static DexFuture *
 transaction_fiber (TransactionData *data)
 {
@@ -4588,6 +4816,7 @@ transaction_fiber (TransactionData *data)
   g_autoptr (GPtrArray) snap_installs    = g_ptr_array_new_with_free_func (g_object_unref);
   g_autoptr (GPtrArray) snap_updates     = g_ptr_array_new_with_free_func (g_object_unref);
   g_autoptr (GPtrArray) snap_removals    = g_ptr_array_new_with_free_func (g_object_unref);
+  g_autoptr (GPtrArray) flamingo_updates = g_ptr_array_new_with_free_func (g_object_unref);
   const char *install_args[]          = { "pacman", "-S", "--noconfirm", "--needed", NULL };
   const char *update_args[]           = { "pacman", "-Syu", "--noconfirm", NULL };
   const char *remove_args[]           = { "pacman", "-Rs", "--noconfirm", NULL };
@@ -4654,7 +4883,8 @@ transaction_fiber (TransactionData *data)
       {
         BzPacmanEntry *entry = g_ptr_array_index (data->updates, i);
 
-        g_ptr_array_add (bz_pacman_entry_is_appimage (entry)  ? appimage_updates
+        g_ptr_array_add (bz_pacman_entry_is_flamingo_update (BZ_ENTRY (entry)) ? flamingo_updates
+                         : bz_pacman_entry_is_appimage (entry)  ? appimage_updates
                          : bz_pacman_entry_is_github (entry) ? github_updates
                          : bz_pacman_entry_is_snap (entry)   ? snap_updates
                                                              : packages,
@@ -4712,6 +4942,8 @@ transaction_fiber (TransactionData *data)
   update_appimages (data, appimage_updates, errored);
   run_github (data, github_installs, github_updates, github_removals, errored);
   run_snaps (data, snap_installs, snap_updates, snap_removals, errored);
+  /* (last: Flamingo after the packages it runs on) */
+  run_flamingo_update (data, flamingo_updates, errored);
 
   return dex_future_new_take_boxed (G_TYPE_HASH_TABLE, g_steal_pointer (&errored));
 }

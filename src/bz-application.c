@@ -858,7 +858,10 @@ maybe_auto_update (BzApplication *self,
 
       /* (packages, the system's and the AUR's: not what was installed by
        * hand, not Flatpaks, the update worker's) */
-      if (BZ_IS_PACMAN_ENTRY (entry) && !bz_pacman_entry_is_desktop (BZ_PACMAN_ENTRY (entry)))
+      /* (nor Flamingo itself: Flamingo Settings' System Update has its own
+       * Install Updates Daily) */
+      if (BZ_IS_PACMAN_ENTRY (entry) && !bz_pacman_entry_is_desktop (BZ_PACMAN_ENTRY (entry)) &&
+          !bz_pacman_entry_is_flamingo_update (entry))
         g_ptr_array_add (data->entries, g_steal_pointer (&entry));
     }
   if (data->entries->len == 0)
@@ -3001,9 +3004,12 @@ fiber_check_for_updates (BzApplication *self)
 
           unique_id = g_ptr_array_index (update_ids, i);
           /* (a package that is no app: made here, it is in no cache) */
-          if (g_str_has_prefix (unique_id, BZ_PACMAN_OTHER_UPDATE_PREFIX))
+          if (g_str_has_prefix (unique_id, BZ_PACMAN_OTHER_UPDATE_PREFIX) ||
+              g_str_has_prefix (unique_id, BZ_PACMAN_FLAMINGO_UPDATE_PREFIX))
             {
-              g_autoptr (BzEntry) other = bz_pacman_entry_new_other_update (unique_id);
+              g_autoptr (BzEntry) other = g_str_has_prefix (unique_id, BZ_PACMAN_FLAMINGO_UPDATE_PREFIX)
+                                              ? bz_pacman_entry_new_flamingo_update (unique_id)
+                                              : bz_pacman_entry_new_other_update (unique_id);
 
               g_ptr_array_add (futures, other != NULL
                                             ? dex_future_new_for_object (other)

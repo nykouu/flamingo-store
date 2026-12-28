@@ -298,6 +298,44 @@ bz_pacman_entry_is_other_update (BzEntry *entry)
   return entry != NULL && g_object_get_data (G_OBJECT (entry), BZ_PACMAN_OTHER_UPDATE_KEY) != NULL;
 }
 
+BzEntry *
+bz_pacman_entry_new_flamingo_update (const char *encoded)
+{
+  g_auto (GStrv) parts         = NULL;
+  g_autofree char *description = NULL;
+  BzPacmanEntry   *self        = NULL;
+  guint            count       = 0;
+
+  g_return_val_if_fail (encoded != NULL, NULL);
+
+  if (!g_str_has_prefix (encoded, BZ_PACMAN_FLAMINGO_UPDATE_PREFIX))
+    return NULL;
+  parts = g_strsplit (encoded + strlen (BZ_PACMAN_FLAMINGO_UPDATE_PREFIX), "::", 3);
+  if (g_strv_length (parts) < 3)
+    return NULL;
+  count = (guint) g_ascii_strtoull (parts[0], NULL, 10);
+
+  self        = bz_pacman_entry_new ("flamingo", "flamingo", NULL, parts[2]);
+  /* Translators: Flamingo's update: "12 changes: 1a2b3c4 → 5d6e7f8" */
+  description = g_strdup_printf (ngettext ("%u change: %s → %s", "%u changes: %s → %s", count), count, parts[1], parts[2]);
+  g_object_set (self,
+                "id", "flamingo",
+                "unique-id", BZ_PACMAN_FLAMINGO_UPDATE_PREFIX "flamingo",
+                "title", "Flamingo",
+                "description", description,
+                "installed", TRUE,
+                "kinds", 0,
+                NULL);
+  g_object_set_data (G_OBJECT (self), BZ_PACMAN_FLAMINGO_UPDATE_KEY, GINT_TO_POINTER (TRUE));
+  return BZ_ENTRY (self);
+}
+
+gboolean
+bz_pacman_entry_is_flamingo_update (BzEntry *entry)
+{
+  return entry != NULL && g_object_get_data (G_OBJECT (entry), BZ_PACMAN_FLAMINGO_UPDATE_KEY) != NULL;
+}
+
 const char *
 bz_pacman_entry_get_name (BzPacmanEntry *self)
 {

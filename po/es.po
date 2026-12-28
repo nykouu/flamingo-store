@@ -4423,6 +4423,19 @@ msgstr "Las actualizaciones pedirán la contraseña"
 msgid "The rule that lets them run without one was not written"
 msgstr "No se escribió la regla que las permite sin contraseña"
 
+msgid "%u System Update"
+msgid_plural "%u System Updates"
+msgstr[0] "%u actualización del sistema"
+msgstr[1] "%u actualizaciones del sistema"
+
+msgid "%u change: %s → %s"
+msgid_plural "%u changes: %s → %s"
+msgstr[0] "%u cambio: %s → %s"
+msgstr[1] "%u cambios: %s → %s"
+
+msgid "The flamingo command was not found"
+msgstr "No se encontró la orden flamingo"
+
 #~ msgid "Bazaar"
 #~ msgstr "Bazar"
 

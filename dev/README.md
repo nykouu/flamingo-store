@@ -90,3 +90,24 @@ Building needs Bazaar's libraries plus `blueprint-compiler` and
 `webkitgtk-6.0` (on Arch: `pacman -S blueprint-compiler webkitgtk-6.0`);
 meson fetches libdex itself. Without `python-babel`, a copy of babel in
 `.build-deps/` (outside git) does for the build.
+
+## System updates and Flamingo
+
+The Library's updates list every package of the system's that can be
+updated: the apps by name, the rest in one "System Updates" row. On Arch
+the list is made from a copy of pacman's sync databases of the Store's own
+(`~/.cache/org.flamingo.Store/pacman-db`), brought up to date without root
+at most every half hour as pacman-contrib's `checkupdates` does
+(`fakeroot pacman -Sy --dbpath …`; its `local` is a link to the system's).
+Without fakeroot the system's own databases are read, as new as the last
+`pacman -Sy`.
+
+On a Flamingo desktop (a git checkout in
+`~/.config/pleamar/shells/flamingo` and the `flamingo` command) Flamingo
+itself is listed when its branch is behind the one it follows (fetched at
+most hourly; a checkout with changes of its own is not listed), and its
+Update runs `flamingo update` as the user, after the packages. With no
+terminal its sudo asks for nothing: what needs a password is left for
+`flamingo update` in a terminal. Its output is kept in
+`~/.cache/org.flamingo.Store/flamingo-update.log`. Automatic updates leave
+Flamingo to Flamingo Settings' own Install Updates Daily.

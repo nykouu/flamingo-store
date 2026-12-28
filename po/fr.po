@@ -4455,6 +4455,19 @@ msgstr "Les mises à jour demanderont le mot de passe"
 msgid "The rule that lets them run without one was not written"
 msgstr "La règle qui les autorise sans mot de passe n’a pas été écrite"
 
+msgid "%u System Update"
+msgid_plural "%u System Updates"
+msgstr[0] "%u mise à jour du système"
+msgstr[1] "%u mises à jour du système"
+
+msgid "%u change: %s → %s"
+msgid_plural "%u changes: %s → %s"
+msgstr[0] "%u modification : %s → %s"
+msgstr[1] "%u modifications : %s → %s"
+
+msgid "The flamingo command was not found"
+msgstr "La commande flamingo est introuvable"
+
 #~ msgid "Bazaar"
 #~ msgstr "Bazaar"
 

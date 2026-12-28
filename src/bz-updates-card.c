@@ -44,6 +44,7 @@ struct _BzUpdatesCard
   GtkWidget *runtimes_row;
   /* updates of packages that are no app, together (Flamingo Store) */
   GtkWidget *others_row;
+  GtkWidget *flamingo_row;
 
   gboolean has_closed;
 };
@@ -246,7 +247,7 @@ update_others_cb (GtkButton     *button,
     g_signal_emit (self, signals[SIGNAL_UPDATE], 0, store);
 }
 
-/* "Other Updates": the packages that are no app (the kernel, libraries,
+/* "System Updates": the packages that are no app (the kernel, libraries,
  * commands), in one row like the runtimes, their names below; NULL when
  * there are none */
 static GtkWidget *
@@ -281,7 +282,9 @@ build_others_row (BzUpdatesCard *self,
     g_string_append_printf (names, ngettext (" and %u more", " and %u more", n_others - 6), n_others - 6);
 
   row   = ADW_ACTION_ROW (adw_action_row_new ());
-  title = g_strdup_printf (ngettext ("%u Other Update", "%u Other Updates", n_others), n_others);
+  /* (the system's own: what upgrading the system updates, the kernel and
+   * every library with it) */
+  title = g_strdup_printf (ngettext ("%u System Update", "%u System Updates", n_others), n_others);
   adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), title);
   adw_preferences_row_set_use_markup (ADW_PREFERENCES_ROW (row), FALSE);
   adw_action_row_set_subtitle (ADW_ACTION_ROW (row), names->str);
@@ -294,6 +297,56 @@ build_others_row (BzUpdatesCard *self,
   adw_action_row_add_suffix (row, update_button);
 
   return GTK_WIDGET (row);
+}
+
+/* Flamingo itself, on a Flamingo desktop (`flamingo update`): its own row,
+ * its changes below; NULL when it is up to date */
+static void
+update_flamingo_cb (GtkButton     *button,
+                    BzUpdatesCard *self)
+{
+  GListModel *updates          = NULL;
+  g_autoptr (GListStore) store = NULL;
+
+  if (self->state == NULL || (updates = bz_state_info_get_available_updates (self->state)) == NULL)
+    return;
+  store = g_list_store_new (BZ_TYPE_ENTRY);
+  for (guint i = 0; i < g_list_model_get_n_items (updates); i++)
+    {
+      g_autoptr (BzEntry) entry = g_list_model_get_item (updates, i);
+
+      if (bz_pacman_entry_is_flamingo_update (entry))
+        g_list_store_append (store, entry);
+    }
+  if (g_list_model_get_n_items (G_LIST_MODEL (store)) > 0)
+    g_signal_emit (self, signals[SIGNAL_UPDATE], 0, store);
+}
+
+static GtkWidget *
+build_flamingo_row (BzUpdatesCard *self,
+                    GListModel    *updates)
+{
+  AdwActionRow *row           = NULL;
+  GtkWidget    *update_button = NULL;
+
+  for (guint i = 0; i < g_list_model_get_n_items (updates); i++)
+    {
+      g_autoptr (BzEntry) entry = g_list_model_get_item (updates, i);
+
+      if (!bz_pacman_entry_is_flamingo_update (entry))
+        continue;
+      row = ADW_ACTION_ROW (adw_action_row_new ());
+      adw_preferences_row_set_title (ADW_PREFERENCES_ROW (row), "Flamingo");
+      adw_preferences_row_set_use_markup (ADW_PREFERENCES_ROW (row), FALSE);
+      adw_action_row_set_subtitle (row, bz_entry_get_description (entry));
+      adw_action_row_add_prefix (row, gtk_image_new_from_icon_name ("software-update-available-symbolic"));
+      update_button = gtk_button_new_with_label (_ ("Update"));
+      gtk_widget_set_valign (update_button, GTK_ALIGN_CENTER);
+      g_signal_connect (update_button, "clicked", G_CALLBACK (update_flamingo_cb), self);
+      adw_action_row_add_suffix (row, update_button);
+      return GTK_WIDGET (row);
+    }
+  return NULL;
 }
 
 static void
@@ -316,6 +369,11 @@ repopulate_expander_row (BzUpdatesCard *self)
     {
       adw_expander_row_remove (self->expander_row, self->others_row);
       self->others_row = NULL;
+    }
+  if (self->flamingo_row != NULL)
+    {
+      adw_expander_row_remove (self->expander_row, self->flamingo_row);
+      self->flamingo_row = NULL;
     }
 
   if (self->state == NULL)
@@ -352,6 +410,9 @@ repopulate_expander_row (BzUpdatesCard *self)
   self->others_row = build_others_row (self, updates);
   if (self->others_row != NULL)
     adw_expander_row_add_row (self->expander_row, self->others_row);
+  self->flamingo_row = build_flamingo_row (self, updates);
+  if (self->flamingo_row != NULL)
+    adw_expander_row_add_row (self->expander_row, self->flamingo_row);
 
   if (!self->has_closed)
       adw_expander_row_set_expanded (self->expander_row, n_items <= 3);
