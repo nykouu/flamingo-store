@@ -61,6 +61,22 @@ upstream project stays the `upstream` remote; this copy's work is on the
   installed as classic, as the store says they are.
   `FLAMINGO_SNAPD_SOCKET` and `FLAMINGO_SNAP_STORE` point it at a test's
   stand-ins.
+- **Automatic updates of packages** (Preferences › App Updates ›
+  Automatic, off by default: Manual). Turning it on writes, through pkexec
+  (asking for the password once), a polkit rule that lets the user run the
+  update helper `data/flamingo-store-update` (installed in
+  `libexecdir/flamingo-store/`) without a password, and only it: updating
+  packages already installed, from the system's repositories. Turning it
+  off removes the rule. With the rule written, the Store installs package
+  updates as it finds them (Flatpaks stay the update worker's), and Update
+  All asks for no password. **Update AUR Packages Automatically** (Arch,
+  off by default) adds the AUR's updates: their build files are taken as
+  reviewed (`bz_aur_review_accept_unseen`) and the packages built are
+  installed through the helper without a password. The helper refuses to
+  write a rule for a copy of itself anyone but root can change, and installs
+  only packages owned by the user in the Store's own build folder; still,
+  with the AUR part on, any program running as the user could get a package
+  of its own installed, which the setting's text says.
 - Still Bazaar's: the app icon and the release notes.
 
 ## Trying it

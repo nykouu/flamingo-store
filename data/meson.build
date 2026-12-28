@@ -24,6 +24,12 @@ appstreamcli = find_program('appstreamcli', required: false, disabler: true)
 test('Validate appstream file', appstreamcli,
      args: ['validate', '--no-net', '--explain', appstream_file])
 
+# (automatic updates without a password: its polkit rule names it)
+install_data('flamingo-store-update',
+  install_dir: get_option('libexecdir') / 'flamingo-store',
+  install_mode: 'rwxr-xr-x'
+)
+
 install_data('org.flamingo.Store.gschema.xml',
   install_dir: get_option('datadir') / 'glib-2.0' / 'schemas'
 )

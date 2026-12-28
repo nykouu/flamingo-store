@@ -42,6 +42,9 @@ bz_aur_review_show (GtkWidget     *parent,
  * the SHA-256 of each one's PKGBUILD shown (NULL when none), and the
  * SHA-256 of the PKGBUILD shown. FALSE when it was not
  * reviewed. */
+DexFuture *
+bz_aur_review_accept_unseen (BzPacmanEntry *entry);
+
 gboolean
 bz_aur_review_take (const char *unique_id,
                     char      **out_dir,

@@ -100,6 +100,16 @@
       <summary>Automatic Updates</summary>
       <description>Whether to auto check for and install app updates in the background</description>
     </key>
+    <key name="auto-update-aur" type="b">
+      <default>false</default>
+      <summary>Update AUR Packages Automatically</summary>
+      <description>With automatic updates on, build and install AUR package updates without showing their build files for review</description>
+    </key>
+    <key name="auto-update-rule" type="s">
+      <default>""</default>
+      <summary>Automatic Updates' Polkit Rule</summary>
+      <description>What the polkit rule written for automatic updates allows without a password: "" (no rule), "update" (the system's packages), "aur" (those and AUR packages). Set by the Store once the rule is written</description>
+    </key>
     <key name="auto-update-notifications" type="b">
       <default>true</default>
       <summary>Auto Update Notifications</summary>

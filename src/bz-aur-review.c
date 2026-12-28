@@ -1014,6 +1014,52 @@ ui_free (Ui *ui)
   g_free (ui);
 }
 
+/* What was prepared (downloaded, its dependencies found), recorded as
+ * reviewed for @entry: what building it may use */
+static void
+put_prepared (BzPacmanEntry *entry,
+              Prepared      *prepared)
+{
+  Review    *review = g_new0 (Review, 1);
+  GPtrArray *repo   = g_ptr_array_new ();
+
+  for (guint i = 0; i < prepared->deps->len; i++)
+    {
+      Dep *dep = g_ptr_array_index (prepared->deps, i);
+
+      if (!dep->installed && dep->repo != NULL)
+        g_ptr_array_add (repo, g_strdup (dep->spec));
+    }
+  g_ptr_array_add (repo, NULL);
+
+  review->dir       = g_strdup (prepared->dir);
+  review->repo_deps = (char **) g_ptr_array_free (repo, FALSE);
+  {
+    GPtrArray *replaces = g_ptr_array_new ();
+
+    for (guint i = 0; i < prepared->replaces->len; i++)
+      g_ptr_array_add (replaces, g_strdup (g_ptr_array_index (prepared->replaces, i)));
+    g_ptr_array_add (replaces, NULL);
+    review->replaces = (char **) g_ptr_array_free (replaces, FALSE);
+  }
+  {
+    GPtrArray *dirs = g_ptr_array_new ();
+    GPtrArray *shas = g_ptr_array_new ();
+
+    for (guint i = 0; i < prepared->aur_dirs->len; i++)
+      {
+        g_ptr_array_add (dirs, g_strdup (g_ptr_array_index (prepared->aur_dirs, i)));
+        g_ptr_array_add (shas, g_strdup (g_ptr_array_index (prepared->aur_shas, i)));
+      }
+    g_ptr_array_add (dirs, NULL);
+    g_ptr_array_add (shas, NULL);
+    review->aur_dirs = (char **) g_ptr_array_free (dirs, FALSE);
+    review->aur_shas = (char **) g_ptr_array_free (shas, FALSE);
+  }
+  review->sha256    = g_strdup (prepared->sha256);
+  review_put (bz_entry_get_unique_id (BZ_ENTRY (entry)), review);
+}
+
 static void
 answer (Ui      *ui,
         gboolean build)
@@ -1023,46 +1069,7 @@ answer (Ui      *ui,
   ui->answered = TRUE;
 
   if (build && ui->prepared != NULL)
-    {
-      Review    *review = g_new0 (Review, 1);
-      GPtrArray *repo   = g_ptr_array_new ();
-
-      for (guint i = 0; i < ui->prepared->deps->len; i++)
-        {
-          Dep *dep = g_ptr_array_index (ui->prepared->deps, i);
-
-          if (!dep->installed && dep->repo != NULL)
-            g_ptr_array_add (repo, g_strdup (dep->spec));
-        }
-      g_ptr_array_add (repo, NULL);
-
-      review->dir       = g_strdup (ui->prepared->dir);
-      review->repo_deps = (char **) g_ptr_array_free (repo, FALSE);
-      {
-        GPtrArray *replaces = g_ptr_array_new ();
-
-        for (guint i = 0; i < ui->prepared->replaces->len; i++)
-          g_ptr_array_add (replaces, g_strdup (g_ptr_array_index (ui->prepared->replaces, i)));
-        g_ptr_array_add (replaces, NULL);
-        review->replaces = (char **) g_ptr_array_free (replaces, FALSE);
-      }
-      {
-        GPtrArray *dirs = g_ptr_array_new ();
-        GPtrArray *shas = g_ptr_array_new ();
-
-        for (guint i = 0; i < ui->prepared->aur_dirs->len; i++)
-          {
-            g_ptr_array_add (dirs, g_strdup (g_ptr_array_index (ui->prepared->aur_dirs, i)));
-            g_ptr_array_add (shas, g_strdup (g_ptr_array_index (ui->prepared->aur_shas, i)));
-          }
-        g_ptr_array_add (dirs, NULL);
-        g_ptr_array_add (shas, NULL);
-        review->aur_dirs = (char **) g_ptr_array_free (dirs, FALSE);
-        review->aur_shas = (char **) g_ptr_array_free (shas, FALSE);
-      }
-      review->sha256    = g_strdup (ui->prepared->sha256);
-      review_put (bz_entry_get_unique_id (BZ_ENTRY (ui->entry)), review);
-    }
+    put_prepared (ui->entry, ui->prepared);
   dex_promise_resolve_boolean (ui->promise, build);
 }
 
@@ -1802,6 +1809,47 @@ bz_aur_review_show (GtkWidget     *parent,
   g_task_run_in_thread (task, (GTaskThreadFunc) prepare_thread);
 
   return DEX_FUTURE (dex_ref (ui->promise));
+}
+
+
+/* Automatic updates with "Update AUR Packages Automatically" on: the
+ * build files downloaded and recorded as reviewed without showing them.
+ * Resolves to TRUE; rejects when they cannot be got, or something blocks
+ * building (as the review would show) */
+static void
+unseen_cb (GObject      *object,
+           GAsyncResult *result,
+           gpointer      user_data)
+{
+  DexPromise    *promise           = user_data;
+  BzPacmanEntry *entry             = g_task_get_task_data (G_TASK (result));
+  g_autoptr (GError) local_error   = NULL;
+  Prepared      *prepared          = g_task_propagate_pointer (G_TASK (result), &local_error);
+
+  if (prepared == NULL)
+    dex_promise_reject (promise, g_steal_pointer (&local_error));
+  else if (prepared->blocker != NULL)
+    dex_promise_reject (promise, g_error_new (G_IO_ERROR, G_IO_ERROR_FAILED, "%s", prepared->blocker));
+  else
+    {
+      put_prepared (entry, prepared);
+      dex_promise_resolve_boolean (promise, TRUE);
+    }
+  g_clear_pointer (&prepared, prepared_free);
+  dex_unref (promise);
+}
+
+DexFuture *
+bz_aur_review_accept_unseen (BzPacmanEntry *entry)
+{
+  DexPromise *promise    = dex_promise_new ();
+  g_autoptr (GTask) task = NULL;
+
+  g_return_val_if_fail (BZ_IS_PACMAN_ENTRY (entry), NULL);
+  task = g_task_new (NULL, NULL, unseen_cb, dex_ref (promise));
+  g_task_set_task_data (task, g_object_ref (entry), g_object_unref);
+  g_task_run_in_thread (task, (GTaskThreadFunc) prepare_thread);
+  return DEX_FUTURE (promise);
 }
 
 /* End of bz-aur-review.c */

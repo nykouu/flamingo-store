@@ -34,7 +34,7 @@ template $BzPreferencesDialog: Adw.PreferencesDialog {
 
       Adw.ActionRow automatic_updates_row {
         title: _("_Automatic");
-        subtitle: _("Automatically check for and download app updates");
+        subtitle: _("Update apps and packages in the background, without asking for your password");
         use-underline: true;
         activatable-widget: automatic_updates_check;
 
@@ -58,6 +58,13 @@ template $BzPreferencesDialog: Adw.PreferencesDialog {
           group: automatic_updates_check;
           toggled => $auto_updates_toggled_cb();
         }
+      }
+
+      Adw.SwitchRow auto_update_aur_switch {
+        title: _("Update AUR _Packages Automatically");
+        subtitle: _("Build AUR updates without showing their build files for review. The packages they build are installed without a password too");
+        use-underline: true;
+        sensitive: bind automatic_updates_check.active;
       }
     }
 

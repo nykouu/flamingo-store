@@ -864,6 +864,27 @@ aur_apps_only (void)
   return g_settings_get_boolean (settings, "aur-apps-only");
 }
 
+/* Automatic updates' helper (data/flamingo-store-update), with automatic
+ * updates on and the helper installed: updates go through it, which its
+ * polkit rule lets run without a password. @aur: for AUR updates, which
+ * "auto-update-aur" must allow too. NULL otherwise: pkexec, asking */
+static const char *
+update_helper (gboolean aur)
+{
+  GSettingsSchemaSource *source      = g_settings_schema_source_get_default ();
+  g_autoptr (GSettingsSchema) schema = NULL;
+  g_autoptr (GSettings) settings     = NULL;
+
+  schema = source != NULL ? g_settings_schema_source_lookup (source, APPLICATION_ID, TRUE) : NULL;
+  if (schema == NULL || !g_settings_schema_has_key (schema, "auto-update-aur"))
+    return NULL;
+  settings = g_settings_new (APPLICATION_ID);
+  if (!g_settings_get_boolean (settings, "auto-update") ||
+      (aur && !g_settings_get_boolean (settings, "auto-update-aur")))
+    return NULL;
+  return g_file_test (UPDATE_HELPER_PATH, G_FILE_TEST_IS_EXECUTABLE) ? UPDATE_HELPER_PATH : NULL;
+}
+
 static const char *
 str_member (JsonObject *obj,
             const char *name)
@@ -3833,6 +3854,7 @@ static gboolean
 build_and_install (TransactionData               *data,
                    BzPacmanEntry                 *entry,
                    BzBackendTransactionOpPayload *op,
+                   const char                    *helper,
                    GError                       **error)
 {
   g_autofree char *dir      = NULL;
@@ -3899,11 +3921,20 @@ build_and_install (TransactionData               *data,
 
       send_op (data, op, 0.0, _ ("Installing dependencies"));
       g_ptr_array_add (argv, (gpointer) "pkexec");
-      g_ptr_array_add (argv, (gpointer) "pacman");
-      g_ptr_array_add (argv, (gpointer) "-S");
-      g_ptr_array_add (argv, (gpointer) "--needed");
-      g_ptr_array_add (argv, (gpointer) "--noconfirm");
-      g_ptr_array_add (argv, (gpointer) "--asdeps");
+      /* (an automatic update: the helper, without a password) */
+      if (helper != NULL)
+        {
+          g_ptr_array_add (argv, (gpointer) helper);
+          g_ptr_array_add (argv, (gpointer) "deps");
+        }
+      else
+        {
+          g_ptr_array_add (argv, (gpointer) "pacman");
+          g_ptr_array_add (argv, (gpointer) "-S");
+          g_ptr_array_add (argv, (gpointer) "--needed");
+          g_ptr_array_add (argv, (gpointer) "--noconfirm");
+          g_ptr_array_add (argv, (gpointer) "--asdeps");
+        }
       for (guint i = 0; repo_deps[i] != NULL; i++)
         g_ptr_array_add (argv, repo_deps[i]);
       g_ptr_array_add (argv, NULL);
@@ -3936,10 +3967,19 @@ build_and_install (TransactionData               *data,
       if (pkgs == NULL)
         return FALSE;
       g_ptr_array_add (argv, (gpointer) "pkexec");
-      g_ptr_array_add (argv, (gpointer) "pacman");
-      g_ptr_array_add (argv, (gpointer) "-U");
-      g_ptr_array_add (argv, (gpointer) "--noconfirm");
-      g_ptr_array_add (argv, (gpointer) "--asdeps");
+      if (helper != NULL)
+        {
+          g_ptr_array_add (argv, (gpointer) helper);
+          g_ptr_array_add (argv, (gpointer) "aur-install");
+          g_ptr_array_add (argv, (gpointer) "--asdeps");
+        }
+      else
+        {
+          g_ptr_array_add (argv, (gpointer) "pacman");
+          g_ptr_array_add (argv, (gpointer) "-U");
+          g_ptr_array_add (argv, (gpointer) "--noconfirm");
+          g_ptr_array_add (argv, (gpointer) "--asdeps");
+        }
       for (guint j = 0; j < pkgs->len; j++)
         g_ptr_array_add (argv, g_ptr_array_index (pkgs, j));
       g_ptr_array_add (argv, NULL);
@@ -3970,8 +4010,12 @@ build_and_install (TransactionData               *data,
     gboolean    replacing    = replaces != NULL && replaces[0] != NULL;
     const char *argv[]       = { "pkexec", "pacman", "-U", "--noconfirm", package, NULL };
     const char *argv_replace[] = { "pkexec", "pacman", "-U", "--noconfirm", "--ask", "4", package, NULL };
+    const char *quiet[]        = { "pkexec", helper, "aur-install", package, NULL };
+    const char *quiet_replace[] = { "pkexec", helper, "aur-install", "--replace", package, NULL };
+    const char *const *chosen  = helper != NULL ? (replacing ? quiet_replace : quiet)
+                                                : (replacing ? argv_replace : argv);
 
-    if (!run_aur_pacman (data, replacing ? argv_replace : argv, ops, _ ("Installing"), at, 1.0 - at, error))
+    if (!run_aur_pacman (data, chosen, ops, _ ("Installing"), at, 1.0 - at, error))
       return FALSE;
   }
   /* (in the Arch container: its apps put in the menu) */
@@ -4000,7 +4044,12 @@ run_aur_builds (TransactionData           *data,
       bz_backend_transaction_op_payload_set_name (op, bz_pacman_entry_get_name (entry));
       send_op (data, op, 0.0, NULL);
 
-      if (!build_and_install (data, entry, op, &local_error))
+      /* (an automatic update of the AUR's, on Arch: through the helper) */
+      if (!build_and_install (data, entry, op,
+                              done_kind == BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE && package_manager () == PM_PACMAN
+                                  ? update_helper (TRUE)
+                                  : NULL,
+                              &local_error))
         {
           g_object_set_data_full (G_OBJECT (op), "error", g_strdup (local_error->message), g_free);
           g_hash_table_replace (errored, g_object_ref (entry), g_steal_pointer (&local_error));
@@ -4646,7 +4695,15 @@ transaction_fiber (TransactionData *data)
 
   run_operation (data, installs, install_cmd, BZ_BACKEND_NOTIFICATION_KIND_INSTALL_DONE, _ ("Installing"), errored);
   run_aur_builds (data, aur_installs, BZ_BACKEND_NOTIFICATION_KIND_INSTALL_DONE, errored);
-  run_operation (data, updates, update_cmd, BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE, _ ("Updating"), errored);
+  /* (automatic updates on: the helper, which its polkit rule lets update
+   * the installed packages without a password) */
+  {
+    const char *helper           = update_helper (FALSE);
+    const char *helper_update[]  = { helper, "update", NULL };
+
+    run_operation (data, updates, helper != NULL ? helper_update : update_cmd,
+                   BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE, _ ("Updating"), errored);
+  }
   /* (after the system's, so they build against its new libraries) */
   run_aur_builds (data, aur_updates, BZ_BACKEND_NOTIFICATION_KIND_UPDATE_DONE, errored);
   run_operation (data, removals, remove_cmd, BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE, _ ("Removing"), errored);

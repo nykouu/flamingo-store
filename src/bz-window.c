@@ -235,6 +235,11 @@ review_updates_fiber (ReviewUpdatesData *data)
 {
   g_autoptr (BzWindow) self  = g_weak_ref_get (data->self);
   g_autoptr (GPtrArray) kept = g_ptr_array_new_with_free_func (g_object_unref);
+  g_autoptr (GSettings) settings = g_settings_new (APPLICATION_ID);
+  /* (automatic updates with "Update AUR Packages Automatically": their
+   * build files taken as reviewed, Flamingo Store) */
+  gboolean quiet = g_settings_get_boolean (settings, "auto-update") &&
+                   g_settings_get_boolean (settings, "auto-update-aur");
 
   if (self == NULL)
     return dex_future_new_false ();
@@ -243,7 +248,8 @@ review_updates_fiber (ReviewUpdatesData *data)
       BzEntry *entry = g_ptr_array_index (data->entries, i);
 
       if (BZ_IS_PACMAN_ENTRY (entry) && bz_pacman_entry_is_aur (BZ_PACMAN_ENTRY (entry)) &&
-          !dex_await_boolean (bz_aur_review_show (GTK_WIDGET (self), BZ_PACMAN_ENTRY (entry)), NULL))
+          !(quiet ? dex_await_boolean (bz_aur_review_accept_unseen (BZ_PACMAN_ENTRY (entry)), NULL)
+                  : dex_await_boolean (bz_aur_review_show (GTK_WIDGET (self), BZ_PACMAN_ENTRY (entry)), NULL)))
         continue;
       g_ptr_array_add (kept, g_object_ref (entry));
     }

@@ -1,0 +1,170 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Flamingo Store's privileged helper for automatic updates, run through
+# pkexec. With Preferences › App Updates › Automatic on, a polkit rule
+# (written by "rule on") lets the user who turned it on run this helper
+# without a password, so the Store updates packages in the background.
+# Only what is below can be done through it:
+#
+#   rule on|off [aur]     write or remove that rule (asks for the password)
+#   update NAME...        update these installed packages from the
+#                         system's repositories (pacman -Syu on Arch)
+#   deps NAME...          (Arch) install repository packages an AUR update
+#                         needs, as dependencies
+#   aur-install [--asdeps] [--replace] FILE...
+#                         (Arch) install AUR packages the Store built, from
+#                         the user's own Flamingo Store build folder
+#
+# "deps" and "aur-install" are allowed without a password only with
+# "Update AUR Packages Automatically" on as well ("rule on aur"). Packages
+# the user built are installed as root: any program running as that user
+# could then have its own package installed without a password, which is
+# why that part is its own setting, off by default.
+
+set -euo pipefail
+
+RULES=/etc/polkit-1/rules.d
+NAME_RE='^[A-Za-z0-9@_+][A-Za-z0-9@._+:-]*$'
+
+die() {
+	echo "flamingo-store-update: $*" >&2
+	exit 1
+}
+
+[ "$(id -u)" = 0 ] || die "run through pkexec"
+[ -n "${PKEXEC_UID:-}" ] || die "run through pkexec"
+user=$(getent passwd "$PKEXEC_UID" | cut -d: -f1)
+home=$(getent passwd "$PKEXEC_UID" | cut -d: -f6)
+[ -n "$user" ] && [ -n "$home" ] || die "unknown user $PKEXEC_UID"
+
+pm() {
+	for p in pacman apt-get dnf zypper; do
+		command -v "$p" >/dev/null 2>&1 && { echo "$p"; return; }
+	done
+	die "no package manager this helper knows"
+}
+
+names_ok() {
+	[ $# -gt 0 ] || die "no packages named"
+	for n in "$@"; do
+		[[ $n =~ $NAME_RE ]] || die "not a package name: $n"
+	done
+}
+
+# (updating never installs something new: each name must be installed)
+installed_ok() {
+	for n in "$@"; do
+		case "$(pm)" in
+		pacman) pacman -Q -- "$n" >/dev/null 2>&1 ;;
+		apt-get) dpkg-query -W -f='${Status}' -- "$n" 2>/dev/null | grep -q "install ok installed" ;;
+		*) rpm -q -- "$n" >/dev/null 2>&1 ;;
+		esac || die "not installed: $n"
+	done
+}
+
+# The rule names this helper by its own path: refused where someone other
+# than root could change it (a copy in a home folder)
+self_safe() {
+	local p
+	p=$(readlink -f "$0")
+	while [ "$p" != / ]; do
+		[ "$(stat -c %u "$p")" = 0 ] || die "$p is not root's: no rule for a helper others can change"
+		[ $((0$(stat -c %a "$p") & 022)) = 0 ] || die "$p can be changed by others: no rule for it"
+		p=$(dirname "$p")
+	done
+}
+
+rule() {
+	local file="$RULES/49-flamingo-store-$user.rules" self aur_allowed=false
+	case "${1:-}" in
+	off)
+		rm -f "$file"
+		echo "removed $file"
+		return
+		;;
+	on) ;;
+	*) die "rule on|off [aur]" ;;
+	esac
+	[ "${2:-}" = aur ] && aur_allowed=true
+	[ "$(pm)" = pacman ] || aur_allowed=false
+	self_safe
+	self=$(readlink -f "$0")
+	[ -d "$RULES" ] || die "$RULES is missing: is polkit installed?"
+	umask 022
+	cat >"$file.tmp" <<EOF
+// Flamingo Store's automatic updates, for $user (Preferences › App Updates
+// › Automatic): its update helper without a password. Turning automatic
+// updates off removes this file.
+polkit.addRule(function (action, subject) {
+  if (action.id != "org.freedesktop.policykit.exec" ||
+      action.lookup("program") != "$self" ||
+      subject.user != "$user" || !subject.local || !subject.active)
+    return polkit.Result.NOT_HANDLED;
+  var command = action.lookup("command_line") || "";
+  var mode = command.split(" ")[1];
+  if (mode == "update")
+    return polkit.Result.YES;
+  if ($aur_allowed && (mode == "deps" || mode == "aur-install"))
+    return polkit.Result.YES;
+  return polkit.Result.NOT_HANDLED;
+});
+EOF
+	mv "$file.tmp" "$file"
+	echo "wrote $file"
+}
+
+update() {
+	names_ok "$@"
+	installed_ok "$@"
+	case "$(pm)" in
+	pacman) exec pacman -Syu --noconfirm -- "$@" ;;
+	apt-get) exec env DEBIAN_FRONTEND=noninteractive apt-get --yes --quiet \
+		-o APT::Status-Fd=1 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+		install --only-upgrade -- "$@" ;;
+	dnf) exec dnf --assumeyes upgrade -- "$@" ;;
+	zypper) exec zypper --non-interactive update --auto-agree-with-licenses -- "$@" ;;
+	esac
+}
+
+deps() {
+	[ "$(pm)" = pacman ] || die "deps is for Arch"
+	names_ok "$@"
+	exec pacman -S --needed --noconfirm --asdeps -- "$@"
+}
+
+aur_install() {
+	local args=(-U --noconfirm) files=() root real
+	[ "$(pm)" = pacman ] || die "aur-install is for Arch"
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--asdeps) args+=(--asdeps) ;;
+		# (the packages its review showed it replaces: pacman's conflict
+		# question answered yes, ALPM_QUESTION_CONFLICT_PKG, no other)
+		--replace) args+=(--ask 4) ;;
+		-*) die "unknown option $1" ;;
+		*) files+=("$1") ;;
+		esac
+		shift
+	done
+	[ ${#files[@]} -gt 0 ] || die "no packages"
+	root=$(readlink -f "$home/.cache/org.flamingo.Store/aur")
+	for f in "${files[@]}"; do
+		real=$(readlink -f -- "$f")
+		case "$real" in "$root"/*) ;; *) die "not in the Store's build folder: $f" ;; esac
+		[[ $real == *.pkg.tar.* ]] || die "not a package: $f"
+		[ -f "$real" ] && [ ! -L "$f" ] || die "not a file: $f"
+		[ "$(stat -c %u "$real")" = "$PKEXEC_UID" ] || die "not the user's: $f"
+	done
+	exec pacman "${args[@]}" -- "${files[@]}"
+}
+
+mode=${1:-}
+shift || true
+case "$mode" in
+rule) rule "$@" ;;
+update) update "$@" ;;
+deps) deps "$@" ;;
+aur-install) aur_install "$@" ;;
+*) die "rule on|off [aur] | update NAME... | deps NAME... | aur-install [--asdeps] [--replace] FILE..." ;;
+esac

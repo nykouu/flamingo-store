@@ -84,6 +84,7 @@ struct _BzPreferencesDialog
   AdwSwitchRow   *aur_apps_only_switch;
   AdwSwitchRow   *aur_in_distrobox_switch;
   AdwSwitchRow   *snap_support_switch;
+  AdwSwitchRow   *auto_update_aur_switch;
   AdwSwitchRow   *prefer_flatpak_switch;
 
   GtkToggleButton *flag_buttons[G_N_ELEMENTS (bar_themes)];
@@ -238,6 +239,12 @@ bind_settings (BzPreferencesDialog *self)
                                      _ ("Needs Distrobox, and Podman or Docker: install them first"));
       }
   }
+
+  /* (Arch's alone: the AUR's updates without their review) */
+  g_settings_bind (self->settings, "auto-update-aur",
+                   self->auto_update_aur_switch, "active",
+                   G_SETTINGS_BIND_DEFAULT);
+  gtk_widget_set_visible (GTK_WIDGET (self->auto_update_aur_switch), bz_pacman_instance_has_aur ());
 
   /* Snap Support: snapd's, which only the system can install */
   g_settings_bind (self->settings, "snap-support",
@@ -439,6 +446,7 @@ bz_preferences_dialog_class_init (BzPreferencesDialogClass *klass)
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, aur_apps_only_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, aur_in_distrobox_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, snap_support_switch);
+  gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, auto_update_aur_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, prefer_flatpak_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, flag_buttons_box);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, hide_eol_switch);

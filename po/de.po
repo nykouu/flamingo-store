@@ -4397,6 +4397,33 @@ msgstr "Systempakete"
 msgid "AppImages and Releases"
 msgstr "AppImages und Veröffentlichungen"
 
+#: src/bz-preferences-dialog.blp
+msgid ""
+"Update apps and packages in the background, without asking for your password"
+msgstr ""
+"Apps und Pakete im Hintergrund aktualisieren, ohne nach dem Passwort zu "
+"fragen"
+
+#: src/bz-preferences-dialog.blp
+msgid "Update AUR _Packages Automatically"
+msgstr "AUR-_Pakete automatisch aktualisieren"
+
+#: src/bz-preferences-dialog.blp
+msgid ""
+"Build AUR updates without showing their build files for review. The packages"
+" they build are installed without a password too"
+msgstr ""
+"AUR-Aktualisierungen bauen, ohne ihre Bauskripte zur Prüfung zu zeigen. Die "
+"gebauten Pakete werden ebenfalls ohne Passwort installiert"
+
+#: src/bz-preferences-dialog.blp
+msgid "Updates will ask for your password"
+msgstr "Aktualisierungen werden nach dem Passwort fragen"
+
+#: src/bz-preferences-dialog.blp
+msgid "The rule that lets them run without one was not written"
+msgstr "Die Regel, die sie ohne Passwort erlaubt, wurde nicht geschrieben"
+
 #~ msgid "Bazaar"
 #~ msgstr "Bazaar"
 

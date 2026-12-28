@@ -34,6 +34,7 @@
 
 #include "bz-application-map-factory.h"
 #include "bz-application.h"
+#include "bz-aur-review.h"
 #include "bz-appstream-parser.h"
 #include "bz-auth-state.h"
 #include "bz-backend-notification.h"
@@ -717,6 +718,154 @@ aur_in_distrobox_changed (BzApplication *self,
     return;
   dex_clear (&self->sync);
   self->sync = make_sync_future (self);
+}
+
+/* ------------------------------------------------------------------ */
+/* Automatic updates of packages (Flamingo Store): the polkit rule that lets
+ * the update helper (data/flamingo-store-update) run without a password
+ * kept as the settings say, and, once it is written, the packages' updates
+ * installed as they are found (Flatpaks are the update worker's) */
+
+static void
+update_rule_done (GObject      *object,
+                  GAsyncResult *result,
+                  gpointer      user_data)
+{
+  g_autoptr (BzApplication) self = user_data;
+  g_autoptr (GError) local_error = NULL;
+  g_autofree char *err           = NULL;
+  const char *want               = g_object_get_data (object, "want");
+  GtkWindow  *window             = NULL;
+
+  if (g_subprocess_communicate_utf8_finish (G_SUBPROCESS (object), result, NULL, &err, &local_error) &&
+      g_subprocess_get_if_exited (G_SUBPROCESS (object)) && g_subprocess_get_exit_status (G_SUBPROCESS (object)) == 0)
+    {
+      g_settings_set_string (self->settings, "auto-update-rule", want);
+      return;
+    }
+  /* (pkexec's own: the password not given, 126; not allowed, 127) */
+  window = gtk_application_get_active_window (GTK_APPLICATION (self));
+  if (window != NULL)
+    bz_show_error_for_widget (GTK_WIDGET (window),
+                              _ ("Updates will ask for your password"),
+                              local_error != NULL ? local_error->message
+                              : err != NULL && *g_strstrip (err) != '\0' ? err
+                                                                         : _ ("The rule that lets them run without one was not written"));
+}
+
+static void
+sync_update_rule (BzApplication *self)
+{
+  gboolean         on   = g_settings_get_boolean (self->settings, "auto-update");
+  gboolean         aur  = on && g_settings_get_boolean (self->settings, "auto-update-aur") && bz_pacman_instance_has_aur ();
+  const char      *want = !on ? "" : aur ? "aur" : "update";
+  g_autofree char *have = g_settings_get_string (self->settings, "auto-update-rule");
+  g_autoptr (GError) local_error = NULL;
+  g_autoptr (GSubprocess) proc   = NULL;
+  const char *rule_on[]          = { "pkexec", UPDATE_HELPER_PATH, "rule", "on", aur ? "aur" : NULL, NULL };
+  const char *rule_off[]         = { "pkexec", UPDATE_HELPER_PATH, "rule", "off", NULL };
+
+  if (g_strcmp0 (want, have) == 0)
+    return;
+  /* (no helper, a build of the Store's own: nothing to write) */
+  if (!g_file_test (UPDATE_HELPER_PATH, G_FILE_TEST_IS_EXECUTABLE))
+    return;
+  proc = g_subprocess_newv (*want != '\0' ? rule_on : rule_off,
+                            G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_PIPE, &local_error);
+  if (proc == NULL)
+    {
+      g_warning ("automatic updates' rule: %s", local_error->message);
+      return;
+    }
+  g_object_set_data_full (G_OBJECT (proc), "want", g_strdup (want), g_free);
+  g_subprocess_communicate_utf8_async (proc, NULL, NULL, update_rule_done, g_object_ref (self));
+}
+
+static void
+auto_update_changed (BzApplication *self,
+                     const char    *key,
+                     GSettings     *settings)
+{
+  sync_update_rule (self);
+}
+
+BZ_DEFINE_DATA (
+    auto_update,
+    AutoUpdate,
+    {
+      GWeakRef  *self;
+      GPtrArray *entries;
+    },
+    BZ_RELEASE_DATA (self, bz_weak_release);
+    BZ_RELEASE_DATA (entries, g_ptr_array_unref))
+
+static DexFuture *
+auto_update_fiber (AutoUpdateData *data)
+{
+  g_autoptr (BzApplication) self    = g_weak_ref_get (data->self);
+  g_autoptr (GPtrArray) kept        = g_ptr_array_new_with_free_func (g_object_unref);
+  g_autoptr (BzTransaction) transaction = NULL;
+  g_autofree char *rule             = NULL;
+  gboolean         aur              = FALSE;
+
+  if (self == NULL)
+    return dex_future_new_false ();
+  rule = g_settings_get_string (self->settings, "auto-update-rule");
+  aur  = g_strcmp0 (rule, "aur") == 0 && g_settings_get_boolean (self->settings, "auto-update-aur");
+  for (guint i = 0; i < data->entries->len; i++)
+    {
+      BzEntry *entry = g_ptr_array_index (data->entries, i);
+
+      if (bz_pacman_entry_is_aur (BZ_PACMAN_ENTRY (entry)))
+        {
+          g_autoptr (GError) local_error = NULL;
+
+          if (!aur)
+            continue;
+          /* (its build files taken as reviewed: the setting says so) */
+          if (!dex_await (bz_aur_review_accept_unseen (BZ_PACMAN_ENTRY (entry)), &local_error))
+            {
+              g_warning ("automatic update of %s: %s", bz_entry_get_unique_id (entry), local_error->message);
+              continue;
+            }
+        }
+      g_ptr_array_add (kept, g_object_ref (entry));
+    }
+  if (kept->len == 0)
+    return dex_future_new_false ();
+  transaction = bz_transaction_new_full (NULL, 0, (BzEntry **) kept->pdata, kept->len, NULL, 0);
+  dex_future_disown (bz_transaction_manager_add (bz_state_info_get_transaction_manager (self->state), transaction));
+  return dex_future_new_true ();
+}
+
+/* The packages among @updates, updated now when automatic updates are on
+ * and their rule is written (so nothing asks for a password) */
+static void
+maybe_auto_update (BzApplication *self,
+                   GListModel    *updates)
+{
+  g_autoptr (AutoUpdateData) data = NULL;
+  g_autofree char *rule           = g_settings_get_string (self->settings, "auto-update-rule");
+
+  if (!g_settings_get_boolean (self->settings, "auto-update") || *rule == '\0')
+    return;
+  data          = auto_update_data_new ();
+  data->self    = bz_track_weak (self);
+  data->entries = g_ptr_array_new_with_free_func (g_object_unref);
+  for (guint i = 0; i < g_list_model_get_n_items (updates); i++)
+    {
+      g_autoptr (BzEntry) entry = g_list_model_get_item (updates, i);
+
+      /* (packages, the system's and the AUR's: not what was installed by
+       * hand, not Flatpaks, the update worker's) */
+      if (BZ_IS_PACMAN_ENTRY (entry) && !bz_pacman_entry_is_desktop (BZ_PACMAN_ENTRY (entry)))
+        g_ptr_array_add (data->entries, g_steal_pointer (&entry));
+    }
+  if (data->entries->len == 0)
+    return;
+  dex_future_disown (dex_scheduler_spawn (
+      dex_scheduler_get_default (), bz_get_dex_stack_size (),
+      (DexFiberFunc) auto_update_fiber, auto_update_data_ref (data), auto_update_data_unref));
 }
 
 static void
@@ -2892,7 +3041,10 @@ fiber_check_for_updates (BzApplication *self)
         }
 
       if (g_list_model_get_n_items (G_LIST_MODEL (store)) > 0)
-        bz_state_info_set_available_updates (self->state, G_LIST_MODEL (store));
+        {
+          bz_state_info_set_available_updates (self->state, G_LIST_MODEL (store));
+          maybe_auto_update (self, G_LIST_MODEL (store));
+        }
     }
   else if (local_error != NULL)
     {
@@ -3693,6 +3845,10 @@ init_service_struct (BzApplication *self,
       self);
   /* (AUR Support in a Container turned on or off: the AUR's packages
    * listed again, or not) */
+  /* (automatic updates turned on or off, the AUR's with them: the rule
+   * written or removed, asking for the password once) */
+  g_signal_connect_swapped (self->settings, "changed::auto-update", G_CALLBACK (auto_update_changed), self);
+  g_signal_connect_swapped (self->settings, "changed::auto-update-aur", G_CALLBACK (auto_update_changed), self);
   g_signal_connect_swapped (
       self->settings,
       "changed::aur-in-distrobox",

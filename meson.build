@@ -115,6 +115,8 @@ else
     bazaar_bin_name = 'flamingo-store'
     config_h.set_quoted('BAZAAR_BIN_NAME', bazaar_bin_name)
     config_h.set_quoted('BAZAAR_BIN_PATH', get_option('prefix') / get_option('bindir') / bazaar_bin_name)
+    # (automatic updates' privileged helper, run through pkexec: data/)
+    config_h.set_quoted('UPDATE_HELPER_PATH', get_option('prefix') / get_option('libexecdir') / 'flamingo-store' / 'flamingo-store-update')
 
     if get_option('hardcoded_main_config_path') != ''
       config_h.set_quoted('HARDCODED_MAIN_CONFIG', get_option('hardcoded_main_config_path'))
