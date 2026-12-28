@@ -72,6 +72,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.9.12" date="2026-12-28">
+      <url type="details">https://github.com/nykouu/flamingo-store/releases/tag/v0.9.12</url>
+      <description translate="no">
+        <p>Fedora and openSUSE packages again (0.9.11's could not be built); build images from whichever registry answers</p>
+      </description>
+    </release>
     <release version="0.9.11" date="2026-12-28">
       <url type="details">https://github.com/nykouu/flamingo-store/releases/tag/v0.9.11</url>
       <description translate="no">
