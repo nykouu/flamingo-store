@@ -12,18 +12,16 @@ permissions:
 
 jobs:
   test:
+    # (its image from whichever registry answers: packaging/ci/in-image.sh)
     runs-on: ubuntu-latest
-    container: ghcr.io/archlinux/archlinux:latest
     steps:
-      - run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@v7
-      - name: Install build dependencies
-        run: packaging/arch/build.sh deps
-      - name: Build
+      - name: Build, tests, and the versions
         run: |
-          packaging/meson-setup.sh build --prefix=/usr
-          meson compile -C build
-      - name: Tests
-        run: meson test -C build --print-errorlogs
-      - name: Versions agree
-        run: packaging/check-version.sh || echo "::warning::versions differ (fine between releases; bump-version.sh sets them)"
+          packaging/ci/in-image.sh archlinux '
+            pacman -Syu --noconfirm --needed git
+            packaging/arch/build.sh deps
+            packaging/meson-setup.sh build --prefix=/usr
+            meson compile -C build
+            meson test -C build --print-errorlogs
+            packaging/check-version.sh || echo "::warning::versions differ (fine between releases; bump-version.sh sets them)"'
