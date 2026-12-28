@@ -86,6 +86,8 @@ LD_LIBRARY_PATH=%{buildroot}%{_libdir} %{buildroot}%{_bindir}/flamingo-store --v
 %{_bindir}/flamingo-store-daemon
 %{_bindir}/flamingo-store-dl-worker
 %{_libdir}/libbge.so.*
+%dir %{_libexecdir}/flamingo-store
+%{_libexecdir}/flamingo-store/flamingo-store-update
 %{_datadir}/applications/org.flamingo.Store.desktop
 %{_datadir}/metainfo/org.flamingo.Store.metainfo.xml
 %{_datadir}/glib-2.0/schemas/org.flamingo.Store.gschema.xml
