@@ -48,10 +48,45 @@ done
 [ -n "$image" ] || { echo "::error::no registry gave $SYSTEM"; exit 1; }
 echo "== $SYSTEM from $image"
 
+# Downloads inside the build fail too: a mirror out of step with its index
+# ("digest-mismatch", Flamingo Files 0.2.18's openSUSE install test) or a server's
+# error (wget's exit 8, its AppImage's tools). Each package manager
+# and wget is given a stand-in in /usr/local/bin (ahead of /usr/bin) that
+# runs it again, three times over, a minute apart at most, refreshing a
+# package manager's index between tries. (Not curl: a script piped from it
+# into sh would get a broken one twice.)
+PRELUDE='for n in zypper dnf pacman apt-get wget; do
+    real=$(command -v "$n" 2>/dev/null) || real=
+    case "$real" in /usr/local/bin/*) continue ;; esac
+    # (wget is often installed by the build itself, after this)
+    [ -n "$real" ] || { [ "$n" = wget ] && real=/usr/bin/wget; } || continue
+    mkdir -p /usr/local/bin
+    cat > "/usr/local/bin/$n" <<EOF
+#!/bin/sh
+for try in 1 2 3; do
+    "$real" "\$@" && exit 0
+    code=\$?
+    [ \$try = 3 ] && exit \$code
+    echo "::warning::$n failed (exit \$code), trying again (\$try of 2)" >&2
+    sleep \$((try * 20))
+    case "$n" in
+        zypper) "$real" --non-interactive --gpg-auto-import-keys refresh --force >&2 || true ;;
+        dnf) "$real" clean metadata >&2 || true ;;
+        pacman) "$real" -Syy --noconfirm >&2 || true ;;
+        apt-get) "$real" update >&2 || true ;;
+    esac
+done
+EOF
+    chmod +x "/usr/local/bin/$n"
+done
+hash -r 2>/dev/null || true
+'
+
 # (the checkout belongs to the runner's user, not root: git would refuse
 # it without safe.directory, given here for any git installed later)
 exec docker run --rm \
     -v "$PWD:$PWD" -w "$PWD" \
     -e CI -e GITHUB_ACTIONS -e GITHUB_WORKSPACE="$PWD" -e DEBIAN_FRONTEND=noninteractive \
     -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
-    "$image" sh -ec "$CMD"
+    "$image" sh -ec "$PRELUDE
+$CMD"
