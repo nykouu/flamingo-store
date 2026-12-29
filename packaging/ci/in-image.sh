@@ -82,11 +82,13 @@ done
 hash -r 2>/dev/null || true
 '
 
+# (GITHUB_TOKEN only where a step gives it: Flamingo Files' AppImage tools
+# ask GitHub's API, whose limit without one the runners share)
 # (the checkout belongs to the runner's user, not root: git would refuse
 # it without safe.directory, given here for any git installed later)
 exec docker run --rm \
     -v "$PWD:$PWD" -w "$PWD" \
-    -e CI -e GITHUB_ACTIONS -e GITHUB_WORKSPACE="$PWD" -e DEBIAN_FRONTEND=noninteractive \
+    -e CI -e GITHUB_ACTIONS -e GITHUB_WORKSPACE="$PWD" -e DEBIAN_FRONTEND=noninteractive -e GITHUB_TOKEN \
     -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
     "$image" sh -ec "$PRELUDE
 $CMD"
