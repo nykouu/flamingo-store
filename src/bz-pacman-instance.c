@@ -339,6 +339,14 @@ sync_package_free (SyncPackage *pkg)
   g_free (pkg);
 }
 
+static gboolean shown_launcher (const char *name,
+                                const char *version,
+                                char      **out_id,
+                                char      **out_title,
+                                char      **out_comment);
+static void     name_by_launcher (BzEntry    *entry,
+                                  const char *id,
+                                  const char *title);
 static GHashTable *read_local_packages (gboolean      foreign_only,
                                         GCancellable *cancellable,
                                         GError      **error);
@@ -2302,6 +2310,7 @@ add_local_entries (GPtrArray  *entries,
       const char *name            = key;
       const char *version         = value;
       g_autoptr (GPtrArray) files = NULL;
+      gboolean added              = FALSE;
 
       if (g_hash_table_contains (listed, name) || g_hash_table_contains (sync, name))
         continue;
@@ -2333,7 +2342,26 @@ add_local_entries (GPtrArray  *entries,
           bz_pacman_entry_set_local (BZ_PACMAN_ENTRY (entry), TRUE);
           g_object_set (entry, "reinstallable", FALSE, NULL);
           g_ptr_array_add (entries, entry);
+          added = TRUE;
           break;
+        }
+      /* (no app description: by the app it puts in the menu) */
+      if (!added)
+        {
+          g_autofree char *id      = NULL;
+          g_autofree char *title   = NULL;
+          g_autofree char *comment = NULL;
+          BzEntry         *entry   = NULL;
+
+          if (!shown_launcher (name, version, &id, &title, &comment))
+            continue;
+          entry = make_entry (BZ_PACMAN_AUR_REPO, name, NULL, version, NULL, comment, NULL);
+          if (entry == NULL)
+            continue;
+          name_by_launcher (entry, id, title);
+          bz_pacman_entry_set_local (BZ_PACMAN_ENTRY (entry), TRUE);
+          g_object_set (entry, "reinstallable", FALSE, NULL);
+          g_ptr_array_add (entries, entry);
         }
     }
 }
@@ -2613,6 +2641,70 @@ explicitly_installed (const char *name,
   return reason == NULL || reason[strlen ("%REASON%\n")] != '1';
 }
 
+/* The app @name @version puts in the menu: the .desktop file of
+ * usr/share/applications named after the package, else the first one shown
+ * (DaVinci Resolve's, not its Control Panels Setup), its base name, name and
+ * comment. FALSE: none shown */
+static gboolean
+shown_launcher (const char *name,
+                const char *version,
+                char      **out_id,
+                char      **out_title,
+                char      **out_comment)
+{
+  g_autoptr (GPtrArray) files = installed_files (name, version);
+  g_autofree char *wanted     = squash (name);
+
+  for (guint k = 0; files != NULL && files->len > 0 && k < 2 * files->len; k++)
+    {
+      guint            pass     = k / files->len;
+      const char      *file     = g_ptr_array_index (files, k % files->len);
+      g_autofree char *flat     = NULL;
+      g_autofree char *path     = NULL;
+      g_autofree char *base     = NULL;
+      g_autofree char *type     = NULL;
+      g_autoptr (GKeyFile) keys = g_key_file_new ();
+
+      if (!g_str_has_prefix (file, "usr/share/applications/") || !g_str_has_suffix (file, ".desktop") ||
+          strchr (file + strlen ("usr/share/applications/"), '/') != NULL)
+        continue;
+      base = g_path_get_basename (file);
+      base[strlen (base) - strlen (".desktop")] = '\0';
+      flat = squash (strrchr (base, '.') != NULL ? strrchr (base, '.') + 1 : base);
+      if (pass == 0 && strstr (wanted, flat) == NULL && strstr (flat, wanted) == NULL)
+        continue;
+      path = g_strconcat ("/", file, NULL);
+      if (!g_key_file_load_from_file (keys, path, G_KEY_FILE_NONE, NULL) ||
+          g_key_file_get_boolean (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NO_DISPLAY, NULL) ||
+          g_key_file_get_boolean (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_HIDDEN, NULL))
+        continue;
+      type = g_key_file_get_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_TYPE, NULL);
+      if (g_strcmp0 (type, G_KEY_FILE_DESKTOP_TYPE_APPLICATION) != 0)
+        continue;
+      if (out_title != NULL)
+        *out_title = g_key_file_get_locale_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NAME, NULL, NULL);
+      if (out_comment != NULL)
+        *out_comment = g_key_file_get_locale_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_COMMENT, NULL, NULL);
+      if (out_id != NULL)
+        *out_id = g_steal_pointer (&base);
+      return TRUE;
+    }
+  return FALSE;
+}
+
+/* An entry of no app the catalogues know named by the app it puts in the
+ * menu (shown_launcher): its ID and its name */
+static void
+name_by_launcher (BzEntry    *entry,
+                  const char *id,
+                  const char *title)
+{
+  g_object_set (entry, "id", id, NULL);
+  if (title != NULL && *title != '\0')
+    g_object_set (entry, "title", title, NULL);
+  bz_pacman_entry_set_gui (BZ_PACMAN_ENTRY (entry), TRUE);
+}
+
 /* The installed packages of a repository no AppStream catalogue knows (a
  * vendor's own repository, as SignalRGB's in pacman.conf, 2026-12-24):
  * those installed for themselves that put an app in the menu (a .desktop
@@ -2640,64 +2732,29 @@ add_repo_app_entries (GPtrArray  *entries,
       const char  *name            = key;
       const char  *version         = value;
       SyncPackage *pkg             = g_hash_table_lookup (sync, name);
-      g_autoptr (GPtrArray) files  = NULL;
-      g_autofree char *wanted      = NULL;
+      g_autofree char *id          = NULL;
+      g_autofree char *title       = NULL;
+      g_autofree char *comment     = NULL;
+      BzEntry         *entry       = NULL;
 
       if (pkg == NULL || g_hash_table_contains (listed, name) || !explicitly_installed (name, version))
         continue;
-      files  = installed_files (name, version);
-      wanted = squash (name);
-      /* (the .desktop file named after the package, else the first one
-       * shown: DaVinci Resolve's, not its Control Panels Setup) */
-      for (guint k = 0; files != NULL && k < 2 * files->len; k++)
-        {
-          guint            pass       = k / files->len;
-          const char      *file       = g_ptr_array_index (files, k % files->len);
-          g_autofree char *flat       = NULL;
-          g_autofree char *path       = NULL;
-          g_autofree char *base       = NULL;
-          g_autofree char *title      = NULL;
-          g_autofree char *comment    = NULL;
-          g_autoptr (GKeyFile) keys   = g_key_file_new ();
-          BzEntry         *entry      = NULL;
-
-          if (!g_str_has_prefix (file, "usr/share/applications/") || !g_str_has_suffix (file, ".desktop") ||
-              strchr (file + strlen ("usr/share/applications/"), '/') != NULL)
-            continue;
-          base = g_path_get_basename (file);
-          base[strlen (base) - strlen (".desktop")] = '\0';
-          flat = squash (strrchr (base, '.') != NULL ? strrchr (base, '.') + 1 : base);
-          if (pass == 0 && strstr (wanted, flat) == NULL && strstr (flat, wanted) == NULL)
-            continue;
-          path = g_strconcat ("/", file, NULL);
-          if (!g_key_file_load_from_file (keys, path, G_KEY_FILE_NONE, NULL) ||
-              g_key_file_get_boolean (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NO_DISPLAY, NULL) ||
-              g_key_file_get_boolean (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_HIDDEN, NULL))
-            continue;
-          {
-            g_autofree char *type = g_key_file_get_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_TYPE, NULL);
-
-            if (g_strcmp0 (type, G_KEY_FILE_DESKTOP_TYPE_APPLICATION) != 0)
-              continue;
-          }
-          title   = g_key_file_get_locale_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NAME, NULL, NULL);
-          comment = g_key_file_get_locale_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_COMMENT, NULL, NULL);
-          entry   = make_entry (pkg->repo, name, NULL, pkg->version, NULL, comment, NULL);
-          if (entry == NULL)
-            continue;
-          g_object_set (entry, "id", base, NULL);
-          if (title != NULL && *title != '\0')
-            g_object_set (entry, "title", title, NULL);
-          bz_pacman_entry_set_gui (BZ_PACMAN_ENTRY (entry), TRUE);
-          g_ptr_array_add (entries, entry);
-          break;
-        }
+      if (!shown_launcher (name, version, &id, &title, &comment))
+        continue;
+      entry = make_entry (pkg->repo, name, NULL, pkg->version, NULL, comment, NULL);
+      if (entry == NULL)
+        continue;
+      name_by_launcher (entry, id, title);
+      g_ptr_array_add (entries, entry);
     }
 }
 
 static DexFuture *
 retrieve_entries_fiber (TaskData *data)
 {
+  gboolean launcher = FALSE;
+  g_autofree char *lid = NULL;
+  g_autofree char *ltitle = NULL;
   gboolean apps_only = TRUE;
   BzPacmanInstance *self              = data->self;
   GCancellable     *cancellable       = data->cancellable;
@@ -2908,9 +2965,20 @@ retrieve_entries_fiber (TaskData *data)
             }
           if (cpt == NULL && !g_hash_table_contains (foreign, fields[META_NAME]))
             continue;
-          /* (an installed package of no app the catalogues know: only an app) */
-          if (cpt == NULL && apps_only && g_strcmp0 (fields[META_GUI], "1") != 0)
-            continue;
+          /* (an installed package of no app the catalogues know: only an
+           * app, as the AUR's list marks it or as the menu shows it: a -bin
+           * that bundles its toolkit needs none, audacity4-bin, 2026-12-30) */
+          launcher = FALSE;
+          g_clear_pointer (&lid, g_free);
+          g_clear_pointer (&ltitle, g_free);
+          if (cpt == NULL && g_strcmp0 (fields[META_GUI], "1") != 0)
+            {
+              const char *have = g_hash_table_lookup (foreign, fields[META_NAME]);
+
+              launcher = have != NULL && shown_launcher (fields[META_NAME], have, &lid, &ltitle, NULL);
+              if (apps_only && !launcher)
+                continue;
+            }
 
           entry = make_entry (BZ_PACMAN_AUR_REPO, fields[META_NAME], fields[META_BASE],
                               fields[META_VERSION], cpt,
@@ -2919,6 +2987,8 @@ retrieve_entries_fiber (TaskData *data)
             {
               if (cpt == NULL)
                 bz_pacman_entry_set_gui (BZ_PACMAN_ENTRY (entry), g_strcmp0 (fields[META_GUI], "1") == 0);
+              if (launcher)
+                name_by_launcher (entry, lid, ltitle);
               g_ptr_array_add (entries, entry);
             }
         }
