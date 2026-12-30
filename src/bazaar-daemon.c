@@ -142,6 +142,20 @@ main (int argc, char *argv[])
     {
       if (r == -EEXIST || r == -EALREADY)
         {
+          /* (--no-window asks only that the service be running, and it is:
+           * forwarded, the running daemon opened a window. Two login entries
+           * both start one, the system's and the one Preferences writes,
+           * and the store came up at every login) */
+          for (i = 1; i < argc; i++)
+            if (strcmp (argv[i], "--no-window") == 0)
+              no_window = 1;
+          if (no_window)
+            {
+              log_msg ("Already running, staying headless");
+              sd_bus_flush_close_unref (bus);
+              sd_event_unref (event);
+              return 0;
+            }
           log_msg ("App already running, forwarding");
           forward_to_running_daemon (bus, argc, argv);
           sd_bus_flush_close_unref (bus);
