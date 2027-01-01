@@ -2455,6 +2455,8 @@ init_fiber_finally (DexFuture *future,
           bz_weak_ref_ref (wr),
           (GDestroyNotify) bz_weak_ref_unref);
 
+      bz_multi_backend_watch_desktop_apps (self->backend);
+
       last_refresh          = g_settings_get_int64 (self->settings, "last-refresh-time");
       now                   = g_get_real_time () / G_USEC_PER_SEC;
       seconds_since_refresh = now - last_refresh;

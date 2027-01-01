@@ -21,6 +21,9 @@ bz_multi_backend_new (BzFlatpakInstance *flatpak);
 BzFlatpakInstance *
 bz_multi_backend_get_flatpak (BzMultiBackend *self);
 
+void
+bz_multi_backend_watch_desktop_apps (BzMultiBackend *self);
+
 DexFuture *
 bz_multi_backend_search_aur (BzMultiBackend    *self,
                              const char *const *terms);

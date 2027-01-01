@@ -56,6 +56,9 @@ void
 bz_pacman_instance_add_notification_channel (BzPacmanInstance *self,
                                              DexChannel       *channel);
 
+void
+bz_pacman_instance_watch_desktop_apps (BzPacmanInstance *self);
+
 DexFuture *
 bz_pacman_instance_search_aur (BzPacmanInstance  *self,
                                const char *const *terms);

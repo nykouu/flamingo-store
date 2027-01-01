@@ -442,4 +442,15 @@ bz_multi_backend_search_aur (BzMultiBackend    *self,
   return bz_pacman_instance_search_aur (self->pacman, terms);
 }
 
+/* The apps installed by hand: looked for now, and when a menu entry comes or
+ * goes (once the store listens to the notifications) */
+void
+bz_multi_backend_watch_desktop_apps (BzMultiBackend *self)
+{
+  g_return_if_fail (BZ_IS_MULTI_BACKEND (self));
+
+  if (self->pacman != NULL)
+    bz_pacman_instance_watch_desktop_apps (self->pacman);
+}
+
 /* End of bz-multi-backend.c */

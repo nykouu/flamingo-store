@@ -105,6 +105,12 @@ struct _BzPacmanInstance
   /* ~/Applications, watched: an AppImage put there (Flamingo Files'
    * install) or taken away shows in the Library at once */
   GFileMonitor *appimage_monitor;
+  /* the applications folders, watched, and the apps installed by hand
+   * the store knows of (the scan's, one at a time) */
+  GPtrArray    *desktop_monitors;
+  GHashTable   *desktop_known;
+  guint         desktop_scan;
+  gint          desktop_scanning;
   GHashTable   *appimages; /* the file names there now */
   guint         appimage_scan;
 
@@ -2635,14 +2641,13 @@ themed_icon_file (const char *icon)
   return NULL;
 }
 
-/* The apps installed by hand, as installed entries: named, described and
- * drawn as their menu entries say */
+/* The apps installed by hand (desktop_apps), but those in @known, as
+ * installed entries: named, described and drawn as their menu entries say */
 static void
-add_desktop_entries (GPtrArray    *entries,
-                     GCancellable *cancellable)
+add_desktop_entries (GPtrArray *entries,
+                     GPtrArray *apps,
+                     GHashTable *known)
 {
-  g_autoptr (GPtrArray) apps = desktop_apps (cancellable);
-
   for (guint i = 0; i < apps->len; i++)
     {
       DesktopApp      *app       = g_ptr_array_index (apps, i);
@@ -2653,7 +2658,8 @@ add_desktop_entries (GPtrArray    *entries,
       g_autofree char *icon_path = NULL;
       BzEntry         *entry     = NULL;
 
-      if (!g_key_file_load_from_file (keys, app->path, G_KEY_FILE_NONE, NULL))
+      if ((known != NULL && g_hash_table_contains (known, app->id)) ||
+          !g_key_file_load_from_file (keys, app->path, G_KEY_FILE_NONE, NULL))
         continue;
       title   = g_key_file_get_locale_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NAME, NULL, NULL);
       comment = g_key_file_get_locale_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_COMMENT, NULL, NULL);
@@ -2682,6 +2688,162 @@ add_desktop_entries (GPtrArray    *entries,
         }
       g_ptr_array_add (entries, entry);
     }
+}
+
+static DexFuture *spawn_task (BzPacmanInstance *self,
+                              GCancellable     *cancellable,
+                              DexFiberFunc      func);
+
+/* What is installed by hand and was not when the store last looked: the
+ * catalogue is made again once in a while, and a program "make install" put
+ * there has to show at the next start, or at once. Known at first are the
+ * ones in that catalogue (app_ids_filename). As appimages_rescan */
+static DexFuture *
+desktop_rescan_fiber (TaskData *data)
+{
+  BzPacmanInstance *self     = data->self;
+  g_autoptr (GPtrArray) apps = desktop_apps (data->cancellable);
+  g_autoptr (GHashTable) now = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  g_autoptr (GPtrArray) fresh = g_ptr_array_new_with_free_func (g_object_unref);
+  GHashTableIter iter;
+  gpointer       key = NULL;
+
+  if (self->desktop_known == NULL)
+    {
+      g_autofree char *path   = app_ids_filename ();
+      g_autofree char *text   = NULL;
+      g_autofree char *prefix = bz_pacman_format_unique (BZ_PACMAN_DESKTOP_REPO, "");
+      g_auto (GStrv) lines    = NULL;
+
+      /* (no catalogue yet: it is being made, with all of them in it) */
+      if (!g_file_get_contents (path, &text, NULL, NULL))
+        goto done;
+      self->desktop_known = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+      lines               = g_strsplit (text, "\n", -1);
+      for (guint i = 0; lines[i] != NULL; i++)
+        if (g_str_has_prefix (lines[i], prefix))
+          g_hash_table_add (self->desktop_known, g_strdup (lines[i] + strlen (prefix)));
+    }
+
+  for (guint i = 0; i < apps->len; i++)
+    g_hash_table_add (now, g_strdup (((DesktopApp *) g_ptr_array_index (apps, i))->id));
+  add_desktop_entries (fresh, apps, self->desktop_known);
+
+  g_hash_table_iter_init (&iter, self->desktop_known);
+  while (g_hash_table_iter_next (&iter, &key, NULL))
+    if (!g_hash_table_contains (now, key))
+      {
+        g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+        g_autofree char *unique_id              = bz_pacman_format_unique (BZ_PACMAN_DESKTOP_REPO, key);
+
+        bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_REMOVE_DONE);
+        bz_backend_notification_set_unique_id (notif, unique_id);
+        send_notif_all (self, notif);
+      }
+  if (fresh->len > 0)
+    {
+      AppImagesAdded *added = g_new0 (AppImagesAdded, 1);
+
+      {
+        g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+        bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_TELL_INCOMING);
+        bz_backend_notification_set_n_incoming (notif, fresh->len);
+        send_notif_all (self, notif);
+      }
+      added->self = g_object_ref (self);
+      added->ids  = g_ptr_array_new_with_free_func (g_free);
+      for (guint i = 0; i < fresh->len; i++)
+        {
+          g_autoptr (BzBackendNotification) notif = bz_backend_notification_new ();
+
+          bz_backend_notification_set_kind (notif, BZ_BACKEND_NOTIFICATION_KIND_REPLACE_ENTRY);
+          bz_backend_notification_set_entry (notif, g_ptr_array_index (fresh, i));
+          send_notif_all (self, notif);
+          g_ptr_array_add (added->ids, g_strdup (bz_entry_get_unique_id (g_ptr_array_index (fresh, i))));
+        }
+      g_debug ("%u more apps installed by hand", fresh->len);
+      g_timeout_add (1500, appimages_installed, added);
+    }
+  g_hash_table_unref (self->desktop_known);
+  self->desktop_known = g_steal_pointer (&now);
+
+done:
+  g_atomic_int_set (&self->desktop_scanning, FALSE);
+  return dex_future_new_true ();
+}
+
+static gboolean
+desktop_rescan (gpointer user_data)
+{
+  BzPacmanInstance *self = user_data;
+
+  /* (one is at it: again when it is done) */
+  if (!g_atomic_int_compare_and_exchange (&self->desktop_scanning, FALSE, TRUE))
+    return G_SOURCE_CONTINUE;
+  self->desktop_scan = 0;
+  dex_future_disown (spawn_task (self, NULL, (DexFiberFunc) desktop_rescan_fiber));
+  return G_SOURCE_REMOVE;
+}
+
+/* (an installation writes for a while: looked at once it has settled) */
+static void
+desktop_rescan_soon (BzPacmanInstance *self)
+{
+  if (self->desktop_scan != 0)
+    g_source_remove (self->desktop_scan);
+  self->desktop_scan = g_timeout_add (2000, desktop_rescan, self);
+}
+
+static void
+desktop_dir_changed (GFileMonitor     *monitor,
+                     GFile            *file,
+                     GFile            *other,
+                     GFileMonitorEvent event,
+                     BzPacmanInstance *self)
+{
+  desktop_rescan_soon (self);
+}
+
+static void
+desktop_monitors_clear (BzPacmanInstance *self)
+{
+  for (guint i = 0; self->desktop_monitors != NULL && i < self->desktop_monitors->len; i++)
+    {
+      GFileMonitor *monitor = g_ptr_array_index (self->desktop_monitors, i);
+
+      g_signal_handlers_disconnect_by_data (monitor, self);
+      g_file_monitor_cancel (monitor);
+    }
+  g_clear_pointer (&self->desktop_monitors, g_ptr_array_unref);
+}
+
+/* From the store itself (bz_pacman_instance_watch_desktop_apps), once it
+ * listens; not the worker that makes the catalogue */
+void
+bz_pacman_instance_watch_desktop_apps (BzPacmanInstance *self)
+{
+  const char *const *system  = g_get_system_data_dirs ();
+  g_autoptr (GPtrArray) dirs = g_ptr_array_new_with_free_func (g_free);
+
+  g_return_if_fail (BZ_IS_PACMAN_INSTANCE (self));
+  if (self->desktop_monitors != NULL)
+    return;
+  self->desktop_monitors = g_ptr_array_new_with_free_func (g_object_unref);
+  g_ptr_array_add (dirs, g_build_filename (g_get_user_data_dir (), "applications", NULL));
+  for (guint i = 0; system[i] != NULL; i++)
+    g_ptr_array_add (dirs, g_build_filename (system[i], "applications", NULL));
+  for (guint i = 0; i < dirs->len; i++)
+    {
+      g_autoptr (GFile) dir = g_file_new_for_path (g_ptr_array_index (dirs, i));
+      GFileMonitor *monitor = g_file_monitor_directory (dir, G_FILE_MONITOR_WATCH_MOVES, NULL, NULL);
+
+      if (monitor == NULL)
+        continue;
+      g_signal_connect (monitor, "changed", G_CALLBACK (desktop_dir_changed), self);
+      g_ptr_array_add (self->desktop_monitors, monitor);
+    }
+  desktop_rescan_soon (self);
 }
 
 /* Whether pacman recorded @name @version as installed for itself (not as
@@ -3056,7 +3218,11 @@ retrieve_entries_fiber (TaskData *data)
 
   add_local_entries (entries, foreign, sync);
   add_repo_app_entries (entries, sync, local);
-  add_desktop_entries (entries, data->cancellable);
+  {
+    g_autoptr (GPtrArray) apps = desktop_apps (data->cancellable);
+
+    add_desktop_entries (entries, apps, NULL);
+  }
   add_appimage_entries (entries);
   add_github_entries (entries);
   add_snap_entries (entries, data->cancellable);
@@ -5541,6 +5707,9 @@ bz_pacman_instance_dispose (GObject *object)
     }
   g_clear_object (&self->appimage_monitor);
   g_clear_pointer (&self->appimages, g_hash_table_unref);
+  g_clear_handle_id (&self->desktop_scan, g_source_remove);
+  desktop_monitors_clear (self);
+  g_clear_pointer (&self->desktop_known, g_hash_table_unref);
   g_clear_pointer (&self->appimage_updates, g_hash_table_unref);
   g_clear_pointer (&self->appimage_checked, g_hash_table_unref);
   g_clear_pointer (&self->github_updates, g_hash_table_unref);
