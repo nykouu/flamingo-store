@@ -2373,6 +2373,7 @@ typedef struct
 {
   char *id;   /* the .desktop file's name, without ".desktop" */
   char *path;
+  char *appimage; /* the AppImage it starts, or NULL */
 } DesktopApp;
 
 static void
@@ -2383,12 +2384,14 @@ desktop_app_free (DesktopApp *app)
     return;
   g_free (app->id);
   g_free (app->path);
+  g_free (app->appimage);
   g_free (app);
 }
 
-/* Whether a menu entry is another installer's own (an AppImage's, a GitHub
- * app's, a web app's, a game's of Steam, a Distrobox's, a Flatpak's): those
- * are listed by their own, or are not apps of this system */
+/* Whether a menu entry is another installer's own (an AppImage's in
+ * ~/Applications, a GitHub app's, a web app's, a game's of Steam, a
+ * Distrobox's, a Flatpak's): those are listed by their own, or are not apps
+ * of this system */
 static gboolean
 someone_elses (const char *file,
                GKeyFile   *keys)
@@ -2401,15 +2404,37 @@ someone_elses (const char *file,
   if (exec == NULL)
     return TRUE;
   return strstr (exec, apps) != NULL || strstr (exec, "steam://") != NULL || strstr (exec, "--app-id=") != NULL ||
-         strstr (exec, "distrobox") != NULL || strstr (exec, "flatpak run") != NULL || strstr (exec, "snap run") != NULL ||
-         strstr (exec, ".AppImage") != NULL || strstr (exec, ".appimage") != NULL;
+         strstr (exec, "distrobox") != NULL || strstr (exec, "flatpak run") != NULL || strstr (exec, "snap run") != NULL;
+}
+
+/* The AppImage a menu entry starts (one kept elsewhere than ~/Applications,
+ * which list_appimages has), or NULL */
+static char *
+launched_appimage (GKeyFile *keys)
+{
+  g_autofree char *exec = g_key_file_get_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_EXEC, NULL);
+  g_auto (GStrv) argv   = NULL;
+
+  if (exec == NULL || !g_shell_parse_argv (exec, NULL, &argv, NULL))
+    return NULL;
+  for (guint i = 0; argv[i] != NULL; i++)
+    {
+      g_autofree char *down = g_ascii_strdown (argv[i], -1);
+
+      if (g_path_is_absolute (argv[i]) && g_str_has_suffix (down, ".appimage"))
+        return g_strdup (argv[i]);
+    }
+  return NULL;
 }
 
 /* The menu's apps (shown, programs) that no package manager installed:
  * those in the user's and /usr/local's applications folders, and on pacman
- * systems the system folders' that no package owns (pacman -Qo); a file
- * that only stands in for a package's or a Flatpak's (the same name in a
- * system folder or Flatpak's exports) is that one's. As DesktopApps */
+ * systems the system folders' that no package owns (pacman -Qo: what
+ * "make install" put there); a file that only stands in for a package's or a
+ * Flatpak's (the same name in a system folder or Flatpak's exports) is that
+ * one's. One hidden in the user's own folder (a menu editor's copy with
+ * NoDisplay) is still installed: the system's own file says what it is, as
+ * for a package's app hidden so. As DesktopApps */
 static GPtrArray *
 desktop_apps (GCancellable *cancellable)
 {
@@ -2445,15 +2470,20 @@ desktop_apps (GCancellable *cancellable)
 
           if (!g_str_has_suffix (file, ".desktop"))
             continue;
-          /* (a name seen in an earlier folder of the search order) */
-          if (g_hash_table_contains (seen, file))
-            continue;
-          g_hash_table_add (seen, g_strdup (file));
           path = g_build_filename (dir, file, NULL);
+          /* (a name seen in an earlier folder of the search order: whether
+           * that one stands in for a package's is still to be asked) */
+          if (g_hash_table_contains (seen, file))
+            {
+              if (!flatpaks && !user && !local && package_manager () == PM_PACMAN)
+                g_ptr_array_add (to_ask, g_steal_pointer (&path));
+              continue;
+            }
           /* (what Flatpak or Snap put there, and the system folders'
            * where pacman cannot say who owns them, are someone's) */
           if (flatpaks || (!user && !local && package_manager () != PM_PACMAN))
             {
+              g_hash_table_add (seen, g_strdup (file));
               g_hash_table_add (packaged, g_strdup (file));
               continue;
             }
@@ -2461,13 +2491,20 @@ desktop_apps (GCancellable *cancellable)
           if (!g_key_file_load_from_file (keys, path, G_KEY_FILE_NONE, NULL) ||
               g_key_file_get_boolean (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_NO_DISPLAY, NULL) ||
               g_key_file_get_boolean (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_HIDDEN, NULL))
-            continue;
+            {
+              /* (hidden by the user: the system's is looked at in its turn) */
+              if (!user)
+                g_hash_table_add (seen, g_strdup (file));
+              continue;
+            }
+          g_hash_table_add (seen, g_strdup (file));
           type = g_key_file_get_string (keys, G_KEY_FILE_DESKTOP_GROUP, G_KEY_FILE_DESKTOP_KEY_TYPE, NULL);
           if (g_strcmp0 (type, G_KEY_FILE_DESKTOP_TYPE_APPLICATION) != 0 || someone_elses (file, keys))
             continue;
-          app       = g_new0 (DesktopApp, 1);
-          app->id   = g_strndup (file, strlen (file) - strlen (".desktop"));
-          app->path = g_steal_pointer (&path);
+          app           = g_new0 (DesktopApp, 1);
+          app->id       = g_strndup (file, strlen (file) - strlen (".desktop"));
+          app->path     = g_steal_pointer (&path);
+          app->appimage = launched_appimage (keys);
           if (!user && !local)
             g_ptr_array_add (to_ask, g_strdup (app->path));
           g_ptr_array_add (candidates, app);
@@ -2518,7 +2555,28 @@ desktop_apps (GCancellable *cancellable)
 
       if (g_hash_table_contains (packaged, file))
         continue;
-      /* (a stand-in for a package's or a Flatpak's under the same name) */
+      /* (an AppImage with several menu entries is one app: the one with the
+       * shortest name's) */
+      if (app->appimage != NULL)
+        {
+          gboolean again = FALSE;
+
+          if (!g_file_test (app->appimage, G_FILE_TEST_EXISTS))
+            continue;
+          /* (those before it were handed on, or left for a shorter one) */
+          for (guint k = i + 1; k < candidates->len && !again; k++)
+            {
+              DesktopApp *other = g_ptr_array_index (candidates, k);
+
+              again = g_strcmp0 (other->appimage, app->appimage) == 0 && strlen (other->id) < strlen (app->id);
+            }
+          for (guint k = 0; k < out->len && !again; k++)
+            again = g_strcmp0 (((DesktopApp *) g_ptr_array_index (out, k))->appimage, app->appimage) == 0;
+          if (again)
+            continue;
+        }
+      /* (a stand-in for a package's or a Flatpak's under the same name; on
+       * pacman systems the system folders' were asked about above) */
       {
         gboolean shadows = FALSE;
 
@@ -2526,6 +2584,8 @@ desktop_apps (GCancellable *cancellable)
           {
             g_autofree char *other = g_build_filename (g_ptr_array_index (dirs, d), file, NULL);
 
+            if (package_manager () == PM_PACMAN && strstr (other, "/flatpak/exports/") == NULL && strstr (other, "/snapd/") == NULL)
+              continue;
             shadows = g_strcmp0 (other, app->path) != 0 && g_file_test (other, G_FILE_TEST_EXISTS) &&
                       !g_str_has_prefix (other, "/usr/local/");
           }
