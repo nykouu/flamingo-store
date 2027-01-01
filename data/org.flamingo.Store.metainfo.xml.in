@@ -72,6 +72,12 @@
   </screenshots>
 
   <releases>
+    <release version="0.9.13" date="2027-01-01">
+      <url type="details">https://github.com/nykouu/flamingo-store/releases/tag/v0.9.13</url>
+      <description translate="no">
+        <p>The library lists programs installed by hand and AUR apps no catalogue knows, and the store no longer opens at login</p>
+      </description>
+    </release>
     <release version="0.9.12" date="2026-12-28">
       <url type="details">https://github.com/nykouu/flamingo-store/releases/tag/v0.9.12</url>
       <description translate="no">
